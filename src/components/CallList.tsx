@@ -1,11 +1,12 @@
-import { formatDate } from "@/lib/utils";
+import { formatDate, safeJson } from "@/lib/utils";
+import { detailsLine, failedGrades, type CallDetails, type Grade } from "@/lib/agent-quality-rules";
 import { markCallFollowedUp, refreshCalls } from "@/app/kb-actions";
 import { blockCaller } from "@/app/crm/actions";
 import { trustCaller } from "@/app/customer-actions";
 import { Empty, StatusBadge } from "./ui";
 import { SubmitButton } from "./SubmitButton";
 
-type Call = { id: string; callerName: string | null; callerNumber: string | null; startedAt: Date; durationSec: number; summary: string; transcript: string; outcome: string; followUpNeeded: boolean; followedUpAt: Date | null };
+type Call = { id: string; callerName: string | null; callerNumber: string | null; startedAt: Date; durationSec: number; summary: string; transcript: string; outcome: string; followUpNeeded: boolean; followedUpAt: Date | null; grades?: string | null; details?: string | null };
 
 function duration(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -32,7 +33,23 @@ function Transcript({ text }: { text: string }) {
   );
 }
 
-export function CallList({ receptionistId, calls, returnTo, canBlock = false, canTrust = false }: { receptionistId: string; calls: Call[]; returnTo: string; canBlock?: boolean; canTrust?: boolean }) {
+/** The call's grading (staff only): a quiet tick when every check passed, the failures spelled out otherwise. */
+function Grades({ json }: { json: string | null | undefined }) {
+  const grades = safeJson<Grade[]>(json, []);
+  if (!grades.length) return null;
+  const failed = failedGrades(grades);
+  const checked = grades.filter((g) => g.result !== "unknown");
+  if (!failed.length) return <span className="text-xs text-emerald-700" title={grades.map((g) => `${g.name}: ${g.result}`).join("\n")}>✓ {checked.length} check{checked.length === 1 ? "" : "s"} passed</span>;
+  return (
+    <details className="mt-2 rounded-lg border border-red-200 bg-red-50 p-2 text-xs">
+      <summary className="cursor-pointer font-semibold text-red-800">Needs a look: {failed.map((g) => g.name).join(", ")}</summary>
+      <ul className="mt-1 space-y-1 text-red-900">{failed.map((g) => <li key={g.id}><b>{g.name}.</b> {g.rationale}</li>)}</ul>
+      <p className="mt-1 text-red-700/80">Passed: {grades.filter((g) => g.result === "success").map((g) => g.name).join(", ") || "none"}.</p>
+    </details>
+  );
+}
+
+export function CallList({ receptionistId, calls, returnTo, canBlock = false, canTrust = false, showGrades = false }: { receptionistId: string; calls: Call[]; returnTo: string; canBlock?: boolean; canTrust?: boolean; showGrades?: boolean }) {
   return (
     <div className="card">
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -61,7 +78,9 @@ export function CallList({ receptionistId, calls, returnTo, canBlock = false, ca
                   {canBlock ? <form action={blockCaller.bind(null, receptionistId, c.id, returnTo)}><button className="text-xs text-red-700 underline">Block this number on every line</button></form> : null}
                 </div>
               ) : null}
+              {detailsLine(safeJson<CallDetails | null>(c.details, null)) ? <p className="mt-1 text-xs font-medium text-dawn-700">{detailsLine(safeJson<CallDetails | null>(c.details, null))}</p> : null}
               {c.summary ? <p className="mt-1 text-slate-700">{c.summary}</p> : null}
+              {showGrades ? <Grades json={c.grades} /> : null}
               <details className="mt-2">
                 <summary className="cursor-pointer text-xs font-medium text-dawn-600">Transcript</summary>
                 {c.transcript ? <Transcript text={c.transcript} /> : <p className="mt-2 text-xs text-slate-500">No transcript for this call.</p>}

@@ -1048,6 +1048,20 @@ export async function syncToElevenLabs(id: string) {
   }
 }
 
+/** Run the receptionist's standard test calls now (results show on its page within a minute or two). */
+export async function runTestsNow(id: string) {
+  await requireReceptionist(id);
+  try {
+    const { runAgentTests } = await import("@/lib/agent-tests");
+    const run = await runAgentTests(id, { force: true });
+    if (!run) back(`/crm/receptionists/${id}`, { error: "Sync this receptionist to ElevenLabs first; test calls are for customer-facing agents." });
+  } catch (err) {
+    unstable_rethrow(err);
+    back(`/crm/receptionists/${id}`, { error: errMsg(err) });
+  }
+  back(`/crm/receptionists/${id}`, { notice: "Test calls started. Results appear here in a minute or two." });
+}
+
 export async function draftKbFromWebsite(id: string) {
   await requireReceptionist(id);
   let runId: string;

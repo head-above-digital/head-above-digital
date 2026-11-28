@@ -395,6 +395,8 @@ model Receptionist {
   // ElevenLabs
   elevenLabsAgentId     String?         @unique // how a post-call webhook finds its receptionist
   elevenLabsKbDocs      String          @default("[]") // JSON [{category, docId}]
+  elevenLabsTestIds     String          @default("{}") // JSON {testKey: ElevenLabs test id}: the standard test calls
+  testRun               String? // JSON {invocationId, at, results[]}: the latest test run (agent-tests.ts)
   ragToken              String          @unique // bearer secret for the ElevenLabs server-tool RAG endpoint
   // Demo line: callers to the shared demo number enter this extension to reach this agent.
   demoExtension         String?         @unique
@@ -678,6 +680,8 @@ model CallLog {
   outcome        String       @default("UNKNOWN")
   followUpNeeded Boolean      @default(false)
   followedUpAt   DateTime?
+  grades         String? // JSON [{id, name, result: success|failure|unknown, rationale}] from ElevenLabs call grading
+  details        String? // JSON {jobType, urgency, address, vehicle, booked} collected from the call
   createdAt      DateTime     @default(now())
 
   @@index([receptionistId, startedAt])

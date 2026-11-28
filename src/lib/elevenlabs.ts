@@ -19,6 +19,8 @@ import { appUrl } from "./app-url";
 // the agent with the system prompt, first message, voice and KB doc references -> delete the
 // previous generation of KB docs.
 
+import { CALL_DETAIL_FIELDS, CRITERIA_NAMES, agentKind, evaluationCriteria, type AgentKind } from "./agent-quality-rules";
+
 const BASE = "https://api.elevenlabs.io/v1/convai";
 
 export function elevenLabsConfigured(): boolean {
@@ -252,17 +254,23 @@ export const FOLLOWUP_DATA_COLLECTION = {
  */
 export const RETENTION_DAYS = 90;
 
-async function mergedPlatformSettings(agentId: string | null, followup = false) {
-  const ours = followup ? { ...DATA_COLLECTION, ...FOLLOWUP_DATA_COLLECTION } : DATA_COLLECTION;
-  type Settings = { data_collection?: Record<string, unknown>; guardrails?: Record<string, unknown>; privacy?: Record<string, unknown>; overrides?: { conversation_config_override?: Record<string, Record<string, unknown>> } & Record<string, unknown> };
+async function mergedPlatformSettings(agentId: string | null, kind: AgentKind) {
+  // Customer calls also collect the job details; follow-up calls report how the lead went.
+  const ours = kind === "followup" ? { ...DATA_COLLECTION, ...FOLLOWUP_DATA_COLLECTION } : kind === "client" ? { ...DATA_COLLECTION, ...CALL_DETAIL_FIELDS } : DATA_COLLECTION;
+  type Settings = { evaluation?: { criteria?: { id?: string }[] } & Record<string, unknown>; data_collection?: Record<string, unknown>; guardrails?: Record<string, unknown>; privacy?: Record<string, unknown>; overrides?: { conversation_config_override?: Record<string, Record<string, unknown>> } & Record<string, unknown> };
   const current = agentId ? (await el<{ platform_settings?: Settings }>(`/agents/${agentId}`).catch(() => null))?.platform_settings ?? {} : {};
   const g = current.guardrails ?? {};
   const o = current.overrides ?? {};
   const cco = o.conversation_config_override ?? {};
   const agentOverride = (cco.agent ?? {}) as Record<string, unknown>;
   const retention = Number(current.privacy?.retention_days ?? -1);
+  // Call grading: our checks, plus any added by hand in ElevenLabs (kept as they are).
+  const criteria = evaluationCriteria(kind);
+  const ourIds = new Set(criteria.map((c) => c.id));
+  const extra = (current.evaluation?.criteria ?? []).filter((c) => c.id && !ourIds.has(c.id) && !(c.id in CRITERIA_NAMES));
   return {
     data_collection: { ...(current.data_collection ?? {}), ...ours },
+    ...(criteria.length || extra.length ? { evaluation: { ...(current.evaluation ?? {}), criteria: [...criteria, ...extra] } } : {}),
     guardrails: { version: "1", ...g, focus: { ...((g.focus as object) ?? {}), is_enabled: true }, prompt_injection: { ...((g.prompt_injection as object) ?? {}), is_enabled: true } },
     overrides: {
       ...o,
@@ -468,7 +476,7 @@ export async function syncReceptionist(receptionistId: string): Promise<{ agentI
     }
 
     const { ids: toolIds, attached } = await syncAgentTools(r);
-    const platform = await mergedPlatformSettings(r.elevenLabsAgentId, r.agentType === "followup");
+    const platform = await mergedPlatformSettings(r.elevenLabsAgentId, agentKind(r));
     const config = { ...agentConfig(r, docs, attached, await voiceModelForAgent(r)), platform_settings: platform };
     // If ElevenLabs ever rejects the security settings, still sync the agent (with a warning)
     // rather than leave it out of date.
@@ -513,6 +521,11 @@ export async function syncReceptionist(receptionistId: string): Promise<{ agentI
     await import("./line-prompts")
       .then((m) => m.recordLinePrompts(r))
       .catch((e) => console.warn("line prompts not recorded; Twilio will read them", r.id, e));
+
+    // The standard test calls (customer-facing agents): run after a change, at most every 30 minutes.
+    await import("./agent-tests")
+      .then((m) => m.runAgentTests(r.id))
+      .catch((e) => console.warn("agent tests not run", r.id, e));
 
     // Old docs are detached now; remove them (best effort).
     for (const old of previous) {

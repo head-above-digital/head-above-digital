@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { callerNumber, classifyCall, transcriptText, type PostCallData } from "./calls";
+import { callDetails, parseGrades } from "./agent-quality-rules";
 import { checkMinuteUsage, sendCallFollowUp, sendLeadAlert } from "./follow-up";
 import { linkLeadToCall } from "./followup";
 import { rescueAfterCall } from "./customer-texts";
@@ -31,17 +32,22 @@ export async function saveCallLog(receptionist: ReceptionistRef, data: PostCallD
     transcript: transcriptText(data),
     outcome,
   };
+  // Call grading and the job details (null when the agent doesn't have them).
+  const grades = parseGrades(data.analysis?.evaluation_criteria_results);
+  const details = callDetails(collected);
+  const quality = { grades: grades.length ? JSON.stringify(grades) : undefined, details: details ? JSON.stringify(details) : undefined };
   const call = await db.callLog.upsert({
     where: { externalId: conversationId },
     create: {
       receptionistId: receptionist.id,
       externalId: conversationId,
       ...fields,
+      ...quality,
       // Demo-line calls are prospects trying the product, not the client's customers.
       followUpNeeded: receptionist.demoExtension ? false : followUpNeeded,
     },
     // Fill in anything a first, partial save missed, but never undo a follow-up the user recorded.
-    update: { summary: fields.summary || undefined, transcript: fields.transcript || undefined, durationSec: fields.durationSec || undefined },
+    update: { summary: fields.summary || undefined, transcript: fields.transcript || undefined, durationSec: fields.durationSec || undefined, ...quality },
   });
   const full = await db.receptionist.findUnique({ where: { id: receptionist.id } });
   // The owner calling their own line (owner mode) isn't a customer: no texts, alerts or open questions.

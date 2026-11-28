@@ -1,4 +1,5 @@
 // Classify ElevenLabs post-call payloads into CRM call outcomes (pure; unit tested).
+import { needNotHandled, parseGrades } from "./agent-quality-rules";
 
 export type PostCallData = {
   agent_id?: string;
@@ -15,6 +16,7 @@ export type PostCallData = {
     transcript_summary?: string;
     call_successful?: string;
     data_collection_results?: Record<string, { value?: unknown }>;
+    evaluation_criteria_results?: Record<string, { criteria_id?: string; result?: string; rationale?: string }>;
   };
 };
 
@@ -36,7 +38,8 @@ export function classifyCall(data: PostCallData): { outcome: string; followUpNee
   if (/\b(transferred|transfer(ring)? (you|the call))\b/.test(text)) return { outcome: "TRANSFERRED", followUpNeeded: false };
   if (/\b(take a message|left a message|call(ing)? (them|you) back|callback|follow up)\b/.test(text)) return { outcome: "MESSAGE_TAKEN", followUpNeeded: true };
   // Caller hung up early or the agent couldn't help: the classic lost opportunity.
-  if (data.analysis?.call_successful === "failure" || (callerTurns <= 1 && duration < 20)) return { outcome: "MISSED_OPPORTUNITY", followUpNeeded: true };
+  // The "Need handled" grade when the call was graded (the overall result fails if any check fails).
+  if (needNotHandled(parseGrades(data.analysis?.evaluation_criteria_results), data.analysis?.call_successful) || (callerTurns <= 1 && duration < 20)) return { outcome: "MISSED_OPPORTUNITY", followUpNeeded: true };
   return { outcome: "ANSWERED", followUpNeeded: false };
 }
 

@@ -21,6 +21,8 @@ import { KbHistory } from "@/components/KbHistory";
 import { kbHistory } from "@/lib/kb-history";
 import { TestChat } from "@/components/TestChat";
 import { CallList } from "@/components/CallList";
+import { hasStandardTests, latestTestRun } from "@/lib/agent-tests";
+import { CRITERIA_NAMES, evaluationCriteria, agentKind, testSummary } from "@/lib/agent-quality-rules";
 import { TrustedNumbers } from "@/components/TrustedNumbers";
 import { CalendarAndBranding } from "@/components/CalendarAndBranding";
 import { calendarConnectLive, calendarFor, replyToAddress } from "@/lib/booking-calendar";
@@ -30,7 +32,7 @@ import { syncCallsThrottled } from "@/lib/call-sync";
 import { FollowupSettingsCard, WebsiteFormCard } from "@/components/FollowupCards";
 import { LeadList } from "@/components/LeadList";
 import { followupOpening } from "@/lib/followup-rules";
-import { applyTemplateAction, createKbReviewLink, revokeKbReviewLink, resetCallGuard, saveCallGuard, draftKbFromWebsite, getBusinessLine, previewOpenings, promoteDemo, removeBusinessLine, reviveDemoAction, saveRingSettings, rotateRagToken, syncToElevenLabs, updateBooking, updateReceptionist } from "../../actions";
+import { applyTemplateAction, createKbReviewLink, revokeKbReviewLink, resetCallGuard, saveCallGuard, draftKbFromWebsite, getBusinessLine, previewOpenings, promoteDemo, removeBusinessLine, reviveDemoAction, saveRingSettings, rotateRagToken, runTestsNow, syncToElevenLabs, updateBooking, updateReceptionist } from "../../actions";
 import { demoExpiry } from "@/lib/agent-lifecycle";
 import { VoiceOptions } from "@/components/VoicePicker";
 import { curatedVoices } from "@/lib/voices";
@@ -243,6 +245,34 @@ export default async function ReceptionistPage({ params, searchParams }: { param
             ) : null}
           </div>
 
+          {hasStandardTests(r) ? await (async () => {
+            const run = await latestTestRun(r.id);
+            const sum = run ? testSummary(run.results) : null;
+            return (
+              <div className="card space-y-3 text-sm">
+                <AutoRefresh active={Boolean(sum && (sum.pending > 0 || sum.total === 0))} />
+                <div className="flex items-center justify-between gap-2">
+                  <h2>Test calls</h2>
+                  {sum ? <Badge className={sum.failed ? "bg-red-100 text-red-800" : sum.pending || !sum.total ? "bg-slate-100 text-slate-700" : "bg-emerald-100 text-emerald-800"}>{sum.pending || !sum.total ? "running…" : `${sum.passed}/${sum.total} passed`}</Badge> : <Badge>not run yet</Badge>}
+                </div>
+                <p className="text-xs text-slate-500">Six short test calls the agent must handle: no made-up prices, a proper message, a supplier put through, an emergency treated as urgent, honest that it&apos;s an AI, and ignoring attempts to change its rules. They run after a change (at most every 30 minutes){run ? `; last run ${formatDate(new Date(run.at), true)}` : ""}.</p>
+                {run?.results.length ? (
+                  <ul className="space-y-1">
+                    {run.results.map((t) => (
+                      <li key={t.key || t.name} className={t.status === "failed" ? "text-red-800" : ""}>
+                        <span className="mr-1">{t.status === "passed" ? "✓" : t.status === "failed" ? "✗" : "…"}</span>
+                        {t.name.replace(`${r.businessName}: `, "") || t.key}
+                        {t.status === "failed" && t.why ? <span className="block pl-4 text-xs">{t.why}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                <form action={runTestsNow.bind(null, r.id)}><SubmitButton className="btn-secondary" pendingText="Starting…">Run test calls now</SubmitButton></form>
+                <p className="text-xs text-slate-500">Every real call is also graded: {evaluationCriteria(agentKind(r)).map((c) => CRITERIA_NAMES[c.id]).join(", ")}. Problems show on the call below.</p>
+              </div>
+            );
+          })() : null}
+
           <form action={saveCallGuard.bind(null, r.id)} className="card space-y-3 text-sm">
             <div className="flex items-center justify-between"><h2>Call protection</h2>{r.guardTrippedAt ? <Badge className="bg-red-100 text-red-800">paused: voicemail</Badge> : <Badge className="bg-emerald-100 text-emerald-800">normal</Badge>}</div>
             {r.guardTrippedAt ? <Notice kind="error">Since {formatDate(r.guardTrippedAt, true)}, new calls go to a 2-minute voicemail: {r.guardReason}. Check the calls below, block any abusive numbers, then reset.</Notice> : null}
@@ -287,7 +317,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
           <KnowledgeBaseEditor receptionistId={r.id} items={r.knowledge} returnTo={returnTo} />
           <KbHistory receptionistId={r.id} revisions={await kbHistory(r.id)} returnTo={returnTo} teamName="Team" />
           {customerCare ? <BookingsList r={r} bookings={recentBookings} returnTo={returnTo} timezone={r.timezone} /> : null}
-          <CallList receptionistId={r.id} calls={r.calls} returnTo={returnTo} canBlock canTrust />
+          <CallList receptionistId={r.id} calls={r.calls} returnTo={returnTo} canBlock canTrust showGrades />
         </div>
       </div>
     </div>

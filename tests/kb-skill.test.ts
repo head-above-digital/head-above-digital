@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { parseKbIntake, parseKbLookup, pickKbTarget, type AgentRef } from "@/lib/kb-skill-rules";
 import type { DemoProfile } from "@/lib/demo-research-rules";
 
@@ -42,5 +44,23 @@ describe("knowledge base from the Claude skill", () => {
       { name: "", website: "coast.example", city: null },
     ]);
     expect(parseKbLookup({})).toMatch(/accounts/);
+  });
+});
+
+describe("the knowledge-base skill file", () => {
+  const md = readFileSync(path.join(process.cwd(), "claude-skill/head-above-knowledge-base/SKILL.md"), "utf8");
+  it("is one file that carries the CRM address and key as placeholders, once each", () => {
+    expect(md.split("{{APP_URL}}").length - 1).toBe(1);
+    expect(md.split("{{API_KEY}}").length - 1).toBe(1);
+    expect(readdirSync(path.join(process.cwd(), "claude-skill/head-above-knowledge-base"))).toEqual(["SKILL.md"]);
+  });
+  it("has a short description, so it can be saved from a chat", () => {
+    const description = /^description: (.+)$/m.exec(md)?.[1] ?? "";
+    expect(description.length).toBeGreaterThan(20);
+    expect(description.length).toBeLessThan(200);
+  });
+  it("shows an example the CRM accepts", () => {
+    const example = /```json\n([\s\S]*?)```/.exec(md)?.[1] ?? "";
+    expect(typeof parseKbIntake({ ...JSON.parse(example), accountId: "a1" })).toBe("object");
   });
 });

@@ -13,7 +13,7 @@ const securityHeaders = [
 const nextConfig = {
   serverExternalPackages: ["@prisma/client", "sharp"],
   // The Claude prospecting skill is downloaded from Settings, built from these files.
-  outputFileTracingIncludes: { "/api/prospects/skill": ["./claude-skill/head-above-prospecting/**/*"] },
+  outputFileTracingIncludes: { "/api/prospects/skill": ["./claude-skill/head-above-prospecting/**/*"], "/api/knowledge-base/skill": ["./claude-skill/head-above-knowledge-base/**/*"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

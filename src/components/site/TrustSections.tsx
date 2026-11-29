@@ -35,7 +35,7 @@ export function FaqSection({ local = [] }: { local?: { q: string; a: string }[] 
 }
 
 const CONNECTS: { title: string; desc: string }[] = [
-  { title: "Your current phone number", desc: "Forward from any Canadian or US carrier (Telus, Rogers, Bell, Shaw, Freedom and the rest), or move the number to us." },
+  { title: "Your phone number", desc: "Forward from any Canadian or US carrier (Telus, Rogers, Bell, Shaw, Freedom and the rest), move the number to us, or get a new business line that rings your cell during your hours." },
   { title: "Google Calendar", desc: "Checks when you're busy before it books, and puts each booking in your calendar with the customer invited." },
   { title: "Online booking link", desc: "No calendar? Bookings go into your own Head Above calendar, and customers get a link to book or move a time." },
   { title: "Text messages", desc: "Confirmations, reminders and a summary to you after every call. Customers can text your number too, including photos." },

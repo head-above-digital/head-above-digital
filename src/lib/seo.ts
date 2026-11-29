@@ -225,6 +225,10 @@ export const GUIDES: Guide[] = [
       { h: "Which should I pick?", p: [
         "If you like answering calls yourself, forward only the ones you miss. If you're always on the tools, forward everything and let your cell ring first during the day. Porting suits businesses that want everything in one place.",
       ] },
+      { h: "Or start with a new business line", p: [
+        "Don't want to touch your current number? We can set up a new business line that your receptionist answers. Put it on your website, Google listing, truck and quotes.",
+        "You choose when it rings your cell first: during your business hours, all the time, or never. Calls you don't pick up go straight to the receptionist, so business calls stay off your personal phone when you're off the clock.",
+      ] },
       { h: "What about texts?", p: [
         "Texts to your number can be answered by the receptionist too, and customers who text get the same answers and booking link as callers.",
       ] },

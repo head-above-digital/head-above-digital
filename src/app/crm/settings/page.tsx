@@ -124,6 +124,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     );
   }
   const company = await companyName();
+  // Our own line (the agent that answers Head Above's number), for the knowledge review shortcut.
+  const ownLine = await db.receptionist.findFirst({ where: { bookingAddsToCrm: true, agentType: "inbound", lifecycle: "production" }, select: { id: true, name: true }, orderBy: { createdAt: "asc" } });
   const dialer = await dialerStatus();
   const [blocked, spendAlert, calendarLive] = await Promise.all([db.blockedNumber.findMany({ orderBy: { createdAt: "desc" }, take: 50 }), spendAlertAmount().catch(() => null), calendarConnectLive()]);
   const calendarTesters = await calendarConnectTesters();
@@ -165,6 +167,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label className="col-span-3 flex items-center gap-2 text-sm"><input type="checkbox" name="rewrite" defaultChecked /> Also replace the old name in saved prompts, the demo line greeting, and your own account, receptionist and knowledge base</label>
           <p className="col-span-3 text-xs text-slate-500">Used across the CRM, client portal, Claude research and outreach (<code>{"{{my_company}}"}</code> in saved prompts) and the demo line.</p>
         </form>
+        {ownLine ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-sm">
+            <span><b>{company}&apos;s knowledge base</b> ({ownLine.name}, your own line): review and change it on the same page clients get.</span>
+            <a href={`/crm/receptionists/${ownLine.id}/review`} target="_blank" rel="noreferrer" className="btn-secondary hover:no-underline">Open the review page ↗</a>
+          </div>
+        ) : null}
       </div>
 
       <AiModels />

@@ -17,6 +17,18 @@ export async function createReviewLink(receptionistId: string, o: { by: string |
   });
 }
 
+/**
+ * A link for a team member to open the review page themselves (not sent to anyone): their own
+ * active link for this agent if it has more than a day left, otherwise a new one.
+ */
+export async function ownReviewLink(receptionistId: string, byEmail: string): Promise<string> {
+  const existing = await db.kbReviewLink.findFirst({
+    where: { receptionistId, createdBy: byEmail, sentTo: null, revokedAt: null, expiresAt: { gt: new Date(Date.now() + 86400_000) } },
+    orderBy: { createdAt: "desc" },
+  });
+  return (existing ?? (await createReviewLink(receptionistId, { by: byEmail }))).token;
+}
+
 /** The link and its agent, if the link is still usable. */
 export async function openReviewLink(token: string) {
   if (!validToken(token)) return null;

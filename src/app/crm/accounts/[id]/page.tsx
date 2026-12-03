@@ -134,7 +134,8 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const running = account.research.some((r) => r.status === "RUNNING");
   const emailable = account.contacts.filter((c) => c.email);
   // Knowledge-base review link: the account's answering agents, with how many drafts wait on each.
-  const reviewAgents = account.receptionists.filter((r) => (r.agentType ?? "inbound") === "inbound" && !r.bookingAddsToCrm && r.lifecycle !== "expired");
+  // Customer-facing agents, including our own line (Head Above's knowledge can be reviewed the same way).
+  const reviewAgents = account.receptionists.filter((r) => (r.agentType ?? "inbound") === "inbound" && r.lifecycle !== "expired");
   const draftCounts = reviewAgents.length
     ? Object.fromEntries((await db.knowledgeItem.groupBy({ by: ["receptionistId"], where: { receptionistId: { in: reviewAgents.map((r) => r.id) }, OR: [{ isActive: false }, { tags: { contains: "assumed" } }, { tags: { contains: "claude-draft" } }] }, _count: true })).map((g) => [g.receptionistId, g._count]))
     : {};
@@ -399,6 +400,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                     agents={reviewAgents.map((r) => ({ id: r.id, label: `${r.name} (${r.lifecycle === "demo" ? "demo" : "live"})`, drafts: draftCounts[r.id] ?? 0 }))}
                   />
                 </div>
+                <p className="mt-2 text-xs text-slate-600">Or open the same page yourself: {reviewAgents.map((r, i) => <span key={r.id}>{i ? " · " : ""}<a href={`/crm/receptionists/${r.id}/review`} target="_blank" rel="noreferrer">{r.name} ↗</a></span>)}</p>
               </details>
             ) : null}
             {!isClient ? (

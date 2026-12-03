@@ -225,6 +225,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
           <div className="card space-y-3 text-sm">
             <h2>Client review link</h2>
             <p className="text-xs text-slate-500">Send the client a private link (no login) to check and complete {r.name}&apos;s knowledge: fill the &ldquo;TO FILL IN&rdquo; gaps, confirm the &ldquo;(assumed)&rdquo; answers, keep or remove website drafts, edit anything, and add what&apos;s missing. Changes save as they go and appear in History (undo any of them). Lasts 30 days.</p>
+            <a href={`/crm/receptionists/${r.id}/review`} target="_blank" rel="noreferrer" className="btn-secondary w-fit hover:no-underline">Open the review page myself ↗</a>
             <KbReviewSendForm action={createKbReviewLink.bind(null, r.id)} people={reviewPeople} />
             {reviewLinks.length ? (
               <ul className="space-y-2">

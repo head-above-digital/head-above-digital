@@ -81,6 +81,13 @@ Then Deployments → the latest production deployment → ⋯ → **Redeploy**.
 
 ## Step 5. Record the demo video (20 minutes)
 
+**Where the public booking link is:** client portal → **Your setup** → the **Texts, reminders and
+check-ins** card → last line, "Your booking link: https://www.headabovedigital.com/book/…". It only shows
+when that account's receptionist has online booking on (CRM → the receptionist → Calendar booking → "Let
+the agent check availability and book" → Save). As an admin you can open any account's portal without a
+client login: `https://www.headabovedigital.com/portal/settings?account=<account id>`. Use a test account,
+not a real client's.
+
 Unlisted YouTube video, 2–3 minutes, screen recording with no narration needed. Use English throughout.
 
 1. **Start on https://www.headabovedigital.com** (shows the app's home and purpose), then scroll to the

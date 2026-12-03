@@ -504,6 +504,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                 {!demoAgents.length ? <input name="name" placeholder="Agent name (Ava)" className="input w-40" /> : null}
                 <SubmitButton className="btn whitespace-nowrap" pendingText="Starting…">Research &amp; build</SubmitButton>
               </div>
+              <p className="text-xs text-slate-500"><b>No API fees:</b> ask Claude with the knowledge-base skill instead (&ldquo;build the knowledge base for {account.name}&rdquo;). It saves here the same way. <Link href="/crm/settings#claude-skill">Get the skill</Link></p>
             </form>
             {account.research.length ? (
               <ul className="mt-4 divide-y divide-slate-100 text-sm">

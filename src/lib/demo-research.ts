@@ -145,3 +145,70 @@ async function buildAgent(accountId: string, o: Input, profile: DemoProfile): Pr
   });
   return r.id;
 }
+
+// --- Knowledge base from the Claude skill --------------------------------------
+
+/**
+ * The Claude knowledge-base skill did the research on the user's own Claude plan; save it the way
+ * the account page would (rules in kb-skill-rules.ts). No AI call happens here.
+ */
+export async function saveSkillProfile(
+  intake: import("./kb-skill-rules").KbIntake,
+  session: { sub: string; role: string },
+): Promise<{ ok: true; mode: "refresh_demo" | "draft_live" | "new_demo"; runId: string; receptionistId: string; entries: number; assumed: number } | { ok: false; error: string }> {
+  const { pickKbTarget } = await import("./kb-skill-rules");
+  const { isClientStage } = await import("./constants");
+  const account = await db.account.findUnique({
+    where: { id: intake.accountId },
+    select: { id: true, name: true, stage: true, receptionists: { select: { id: true, lifecycle: true, agentType: true, createdAt: true } } },
+  });
+  if (!account) return { ok: false, error: "Account not found" };
+  const { OwnershipError, touchAccount } = await import("./team");
+  try {
+    await touchAccount(session as Parameters<typeof touchAccount>[0], account.id);
+  } catch (err) {
+    if (err instanceof OwnershipError) return { ok: false, error: err.message };
+    throw err;
+  }
+  const target = pickKbTarget(account.receptionists, { isClient: isClientStage(account.stage), isAdmin: session.role === "ADMIN" });
+  if (target.mode === "refused") return { ok: false, error: target.reason };
+
+  const { profile } = intake;
+  const output = `${profileReport(profile)}\n\n---\n\n## Full research notes\n\n_Researched in Claude with the knowledge-base skill (no API fees)._\n\n${intake.notes || "None sent."}`;
+  const model = "Claude plan (skill)";
+
+  if (target.mode === "draft_live") {
+    // A live agent: entries arrive inactive and tagged for review, like "Draft from website".
+    const entries = profileToKnowledge(profile);
+    const run = await db.researchRun.create({ data: { kind: "KB_DRAFT", accountId: account.id, input: JSON.stringify({ receptionistId: target.receptionistId, source: "claude-skill" }) } });
+    await db.knowledgeItem.createMany({
+      data: entries.map((e) => ({ receptionistId: target.receptionistId, category: e.category, title: e.title, content: e.content, tags: "claude-draft", isActive: false, updatedBy: "claude" })),
+    });
+    await db.researchRun.update({ where: { id: run.id }, data: { status: "DONE", output, resultJson: JSON.stringify({ items: entries.length, receptionistId: target.receptionistId, profile }), model, tokensIn: 0, tokensOut: 0, finishedAt: new Date() } });
+    await recordActivity({ accountId: account.id, type: "NOTE", source: "system", subject: "Knowledge base drafts from Claude", body: `${entries.length} draft entries from the Claude skill's research, waiting for review on the receptionist (inactive until approved).`, createdById: session.sub });
+    return { ok: true, mode: "draft_live", runId: run.id, receptionistId: target.receptionistId, entries: entries.length, assumed: 0 };
+  }
+
+  const o: Input = { receptionistId: target.mode === "refresh_demo" ? target.receptionistId : null, createdById: session.sub, googleUserId: null, bookingEnabled: false, agentName: intake.agentName };
+  // A new demo agent books into the rep's own calendar when it's connected, as the button does.
+  if (!o.receptionistId) {
+    const { googleConnection } = await import("./google");
+    const mine = await googleConnection(session.sub).catch(() => ({ connected: false, calendar: false }));
+    o.googleUserId = mine.connected ? session.sub : null;
+    o.bookingEnabled = mine.calendar;
+  }
+  const run = await db.researchRun.create({ data: { kind: "DEMO_RESEARCH", accountId: account.id, input: JSON.stringify({ ...o, source: "claude-skill" }) } });
+  try {
+    const receptionistId = await buildAgent(account.id, o, profile);
+    const entries = profileToKnowledge(profile);
+    await db.researchRun.update({
+      where: { id: run.id },
+      data: { status: "DONE", output, resultJson: JSON.stringify({ receptionistId, profile }), model, tokensIn: 0, tokensOut: 0, finishedAt: new Date() },
+    });
+    return { ok: true, mode: target.mode, runId: run.id, receptionistId, entries: entries.length, assumed: entries.filter((e) => e.tags.includes("assumed")).length };
+  } catch (err) {
+    console.error(`skill knowledge base ${run.id} failed`, err);
+    await db.researchRun.update({ where: { id: run.id }, data: { status: "FAILED", error: (err as Error).message?.slice(0, 2000) ?? String(err), finishedAt: new Date() } });
+    return { ok: false, error: `Saving failed: ${(err as Error).message ?? err}` };
+  }
+}

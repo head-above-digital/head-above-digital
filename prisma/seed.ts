@@ -31,10 +31,14 @@ async function main() {
     await db.savedPrompt.create({ data: { ...p, isDefault: p.isDefault ?? false, createdById: admin.id } });
   }
 
-  // One plan: the AI voice agent. Custom work is quoted separately.
+  // One plan: the Receptionist Plan (named as on the website). Custom work is quoted separately.
+  // It was called "Voice Agent": rename that row rather than add a second plan.
+  if (!(await db.plan.findUnique({ where: { name: "Receptionist Plan" } }))) {
+    await db.plan.updateMany({ where: { name: "Voice Agent" }, data: { name: "Receptionist Plan" } });
+  }
   const plans = [
     {
-      name: "Voice Agent",
+      name: "Receptionist Plan",
       priceCents: 13900,
       setupFeeCents: 0,
       includedMinutes: 200,
@@ -70,7 +74,7 @@ async function demo(ownerId: string) {
     create: { name: "Mountain Flow Plumbing", domain: "mountainflow.example", website: "https://mountainflow.example", industry: "Plumbing", city: "Lakewood", state: "CO", stage: "ACTIVE", fitScore: 90, convertedAt: new Date(), ownerId },
     update: {},
   });
-  const plan = await db.plan.findUnique({ where: { name: "Voice Agent" } });
+  const plan = await db.plan.findUnique({ where: { name: "Receptionist Plan" } });
   await db.subscription.upsert({ where: { accountId: client.id }, create: { accountId: client.id, planId: plan?.id, status: "ACTIVE", mrrCents: plan?.priceCents ?? 13900, billingMethod: "manual", startedAt: new Date() }, update: {} });
   let r = await db.receptionist.findFirst({ where: { accountId: client.id } });
   if (!r) {

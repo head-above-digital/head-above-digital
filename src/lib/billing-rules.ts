@@ -59,7 +59,7 @@ export const USAGE_NOTICE_SHARE = 0.75;
 
 /**
  * What a plan costs per month in a currency, in cents, when Stripe has no price for it yet.
- * CAD is the plan's own price. USD is only known for the published prices (the Voice Agent and
+ * CAD is the plan's own price. USD is only known for the published prices (the Receptionist Plan and
  * the Follow-Up add-on); any other plan needs its USD price set by hand. Null = not known.
  */
 export function planPriceCents(plan: { priceCents: number; kind: string }, currency: Currency): number | null {

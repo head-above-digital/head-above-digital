@@ -21,6 +21,7 @@ import { KbHistory } from "@/components/KbHistory";
 import { kbHistory } from "@/lib/kb-history";
 import { TestChat } from "@/components/TestChat";
 import { CallList } from "@/components/CallList";
+import { timezoneOptions } from "@/lib/timezones";
 import { hasStandardTests, latestTestRun } from "@/lib/agent-tests";
 import { CRITERIA_NAMES, evaluationCriteria, agentKind, testSummary } from "@/lib/agent-quality-rules";
 import { TrustedNumbers } from "@/components/TrustedNumbers";
@@ -134,7 +135,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
             {followup ? <input type="hidden" name="greeting" value={r.greeting} /> : <Field label="Greeting (first message)" className="col-span-2"><input name="greeting" defaultValue={r.greeting} placeholder={`Thanks for calling ${r.businessName}, this is ${r.name}. How can I help?`} className="input" /></Field>}
             <Field label="Personality" className="col-span-2"><input name="persona" defaultValue={r.persona} className="input" /></Field>
             <Field label="Business hours" className="col-span-2"><textarea name="businessHours" rows={3} defaultValue={r.businessHours} placeholder={"Mon–Fri 8am–6pm\nSat 9am–1pm\nEmergencies 24/7"} className="input" /></Field>
-            <Field label="Timezone"><input name="timezone" defaultValue={r.timezone} className="input" /></Field>
+            <Field label="Time zone"><select name="timezone" defaultValue={r.timezone} className="input">{timezoneOptions(r.timezone).map((t) => <option key={t.tz} value={t.tz}>{t.label}</option>)}</select></Field>
             <Field label="Language"><input name="language" defaultValue={r.language} className="input" /></Field>
             <Field label="Booking link"><input name="bookingUrl" defaultValue={r.bookingUrl ?? ""} className="input" /></Field>
             <Field label="Transfer / escalation phone"><input name="escalationPhone" defaultValue={r.escalationPhone ?? ""} className="input" /></Field>

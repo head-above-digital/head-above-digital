@@ -86,6 +86,21 @@ export async function chooseVoice(receptionistId: string, returnTo: string, form
   done(returnTo, "Voice saved. Your receptionist will use it within a minute.");
 }
 
+/** Your setup: the business's time zone (hours, bookings and the receptionist all follow it). */
+export async function saveMyTimezone(receptionistId: string, returnTo: string, form: FormData) {
+  await guard(receptionistId);
+  const timezone = str(form, "timezone").trim();
+  const { isValidTimezone, timezoneLabel } = await import("@/lib/timezones");
+  if (!isValidTimezone(timezone)) done(returnTo, "Pick a time zone from the list", "error");
+  const r = await db.receptionist.update({ where: { id: receptionistId }, data: { timezone } });
+  // The receptionist states the time zone when it books, so its instructions are updated too.
+  if (r.elevenLabsAgentId) {
+    const { syncReceptionist } = await import("@/lib/elevenlabs");
+    after(() => syncReceptionist(receptionistId).then(() => undefined).catch((e) => console.error("timezone sync", e)));
+  }
+  done(returnTo, `Time zone set to ${timezoneLabel(timezone)}. Your hours and bookings use it from now on.`);
+}
+
 export async function markBookingNoShow(receptionistId: string, bookingId: string, returnTo: string) {
   await guard(receptionistId);
   const b = await db.booking.findUnique({ where: { id: bookingId }, include: { receptionist: true } });

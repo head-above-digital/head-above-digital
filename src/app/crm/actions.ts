@@ -1,5 +1,6 @@
 "use server";
 import { randomBytes } from "node:crypto";
+import { isValidTimezone, timezoneForRegion } from "@/lib/timezones";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
@@ -824,6 +825,7 @@ export async function createReceptionist(accountId: string, form: FormData) {
       accountId,
       name: str(form, "name") || (followup ? "Ava" : "Receptionist"),
       businessName: str(form, "businessName") || account.name,
+      timezone: timezoneForRegion(account.state),
       ragToken: randomBytes(24).toString("base64url"),
       demoExtension: !followup && form.get("demo") === "on" ? await freeExtension() : null,
       lifecycle: !followup && form.get("demo") === "on" ? "demo" : "production",
@@ -910,7 +912,8 @@ export async function updateReceptionist(id: string, form: FormData) {
       // The voice picker: a curated voice, or (team only) any other voice ID; blank = default.
       voiceId,
       language: str(form, "language") || "en",
-      timezone: str(form, "timezone") || "America/New_York",
+      // Only a real zone is saved (a typo would put every booking at the wrong time).
+      ...(isValidTimezone(str(form, "timezone")) ? { timezone: str(form, "timezone") } : {}),
       businessHours: str(form, "businessHours"),
       escalationPhone: optStr(form, "escalationPhone"),
       escalationRules: str(form, "escalationRules"),

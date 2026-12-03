@@ -1,4 +1,5 @@
 import "server-only";
+import { timezoneForRegion } from "./timezones";
 import { randomBytes } from "node:crypto";
 import type { Receptionist } from "@prisma/client";
 import { db } from "./db";
@@ -33,6 +34,7 @@ export async function createDemoAgent(accountId: string, opts: { name?: string; 
       accountId,
       name: opts.name || "Ava",
       businessName: account.name,
+      timezone: timezoneForRegion(account.state),
       ragToken: randomBytes(24).toString("base64url"),
       demoExtension: await freeExtension(),
       createdById: opts.createdById,

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { loadPortal } from "@/lib/portal";
 import { formatDate } from "@/lib/utils";
 import { hoursByDay, WEEK_ORDER } from "@/lib/booking";
+import { timezoneOptions } from "@/lib/timezones";
 import { companyName } from "@/lib/brand";
 import { Badge, Empty, Notice } from "@/components/ui";
 import { PortalShell } from "@/components/PortalShell";
@@ -23,7 +24,7 @@ const RING: Record<string, string> = { always: "always", hours: "during your hou
 import { CustomerTextSettings } from "@/components/CustomerCare";
 import { VoiceOptions } from "@/components/VoicePicker";
 import { curatedVoices } from "@/lib/voices";
-import { chooseVoice, saveMyMobile, undoOwnerChange } from "@/app/customer-actions";
+import { chooseVoice, saveMyMobile, saveMyTimezone, undoOwnerChange } from "@/app/customer-actions";
 import { TrustedNumbers } from "@/components/TrustedNumbers";
 import { CalendarAndBranding } from "@/components/CalendarAndBranding";
 import { calendarConnectAllowedFor, calendarConnectLive, calendarFor, replyToAddress } from "@/lib/booking-calendar";
@@ -68,6 +69,15 @@ export default async function PortalSettings({ searchParams }: { searchParams: P
                 {r.bookingEnabled
                   ? `Books ${r.bookingSlotMinutes}-minute "${r.bookingTitle}" appointments by ${MEETING[r.bookingMeetingType] ?? "phone"}, at least ${r.bookingMinNoticeHours} hours ahead, up to ${r.bookingDaysAhead} days out.`
                   : "Takes callers' preferred times; your team confirms the booking."}
+              </Row>
+              <Row label="Time zone">
+                <form action={saveMyTimezone.bind(null, r.id, returnTo)} className="flex flex-wrap items-center gap-2">
+                  <select name="timezone" defaultValue={r.timezone} className="input w-auto py-1" aria-label="Your business's time zone">
+                    {timezoneOptions(r.timezone).map((t) => <option key={t.tz} value={t.tz}>{t.label}</option>)}
+                  </select>
+                  <button className="btn-secondary py-1 text-xs">Save</button>
+                </form>
+                <span className="mt-1 block text-xs text-slate-500">Your hours and bookings use this time zone. Customers booking online see times in their own time zone.</span>
               </Row>
               <Row label="Bookable hours">
                 <ul className="space-y-0.5">

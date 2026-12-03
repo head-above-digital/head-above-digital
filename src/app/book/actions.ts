@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { book } from "@/lib/agent-booking";
 import { toE164 } from "@/lib/twilio";
 import { textCustomer } from "@/lib/customer-texts";
+import { formatSlot } from "@/lib/booking";
+import { isValidTimezone, timezoneLabel } from "@/lib/timezones";
 
 const field = (form: FormData, key: string, max: number) => String(form.get(key) ?? "").trim().slice(0, max);
 
@@ -39,5 +41,8 @@ export async function bookFromLink(key: string, form: FormData) {
   if (res.confirmation === "none") {
     await textCustomer(r, phone, `${r.businessName}: you're booked for ${r.bookingTitle.toLowerCase()} on ${res.label}. Need to change it? Just reply to this text.`, "confirm").catch((e) => console.error("link confirmation", e));
   }
-  redirect(`/book/${key}/done?when=${encodeURIComponent(res.label ?? "")}`);
+  // Shown in the time zone they picked on the page (the business's otherwise).
+  const tz = field(form, "tz", 60);
+  const when = isValidTimezone(tz) && tz !== r.timezone ? `${formatSlot(new Date(slot), tz)} (${timezoneLabel(tz).replace(/ \(.*\)$/, "")} time)` : res.label ?? "";
+  redirect(`/book/${key}/done?when=${encodeURIComponent(when)}`);
 }

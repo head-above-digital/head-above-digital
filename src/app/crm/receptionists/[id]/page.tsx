@@ -223,7 +223,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
             {!r.demoExtension && !followup ? <Link href={`/portal/reports?account=${r.accountId}`} className="btn-secondary w-fit">Client&apos;s call reports →</Link> : null}
           </div>
 
-          <CalendarAndBranding r={r} mode={bookingCal.mode} calendarEmail={bookingCal.email} replyTo={callerReplyTo} appUrl={app} returnTo={returnTo} canConnect={clientLine} staff live={await calendarConnectLive()} fallbackFrom={"fallbackFrom" in bookingCal ? bookingCal.fallbackFrom ?? null : null} />
+          <CalendarAndBranding r={r} mode={bookingCal.mode} calendarEmail={bookingCal.email} replyTo={callerReplyTo} appUrl={app} returnTo={returnTo} canConnect={clientLine} staff live={await calendarConnectLive()} fallbackFrom={"fallbackFrom" in bookingCal ? bookingCal.fallbackFrom ?? null : null} fallbackError={"fallbackError" in bookingCal ? bookingCal.fallbackError ?? null : null} />
 
           <div className="card space-y-3 text-sm">
             <h2>Client review link</h2>

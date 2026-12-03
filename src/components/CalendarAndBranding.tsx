@@ -1,3 +1,4 @@
+import { calendarProblem } from "@/lib/calendar-error-rules";
 import { brandFromWebsite, createCalendarFeed, disconnectCalendar, saveEmailBranding } from "@/app/customer-actions";
 import { brandedHtml, safeColor } from "@/lib/email-brand";
 import type { CalendarMode } from "@/lib/booking-calendar";
@@ -8,7 +9,7 @@ type R = { id: string; name: string; businessName: string; brandLogoUrl: string 
  * The booking calendar (built-in, or the client's own Google Calendar), the phone calendar link,
  * and how emails to callers look. Shown in the client portal and on the CRM agent page.
  */
-export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, returnTo, canConnect, staff, live = false, fallbackFrom = null }: { r: R; mode: CalendarMode; calendarEmail: string | null; replyTo: string | null; appUrl: string; returnTo: string; canConnect: boolean; staff: boolean; live?: boolean; fallbackFrom?: string | null }) {
+export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, returnTo, canConnect, staff, live = false, fallbackFrom = null, fallbackError = null }: { r: R; mode: CalendarMode; calendarEmail: string | null; replyTo: string | null; appUrl: string; returnTo: string; canConnect: boolean; staff: boolean; live?: boolean; fallbackFrom?: string | null; fallbackError?: string | null }) {
   const feed = r.calendarFeedToken ? `${appUrl}/api/calendar/feed/${r.calendarFeedToken}.ics` : null;
   const sample = brandedHtml(
     { businessName: r.businessName, logoUrl: r.brandLogoUrl, color: r.brandColor, signOff: r.emailSignOff },
@@ -30,7 +31,16 @@ export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, r
         )}
         {fallbackFrom ? (
           <div className="rounded-[10px] border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-            The connection to {fallbackFrom}&apos;s Google Calendar stopped working (it may have been removed in Google). Bookings are safely using the built-in calendar meanwhile. Reconnect to go back to {staff ? "their" : "your"} Google Calendar.
+            {(() => {
+              const problem = calendarProblem(fallbackError);
+              if (problem?.kind === "setup") {
+                return staff
+                  ? <>{fallbackFrom}&apos;s Google Calendar can&apos;t be read right now. {problem.message} {problem.fixUrl ? <a href={problem.fixUrl} target="_blank" rel="noreferrer" className="font-semibold">Turn on the Calendar API ↗</a> : null}</>
+                  : <>We&apos;re fixing a connection problem on our side with {fallbackFrom}&apos;s Google Calendar. Bookings are safely using the built-in calendar meanwhile and go back to your calendar automatically: nothing for you to do.</>;
+              }
+              if (problem?.kind === "temporary") return <>Google Calendar didn&apos;t answer for {fallbackFrom}. Bookings are safely using the built-in calendar and it&apos;s retried every 10 minutes.</>;
+              return <>The connection to {fallbackFrom}&apos;s Google Calendar stopped working (it may have been removed in Google). Bookings are safely using the built-in calendar meanwhile. Reconnect to go back to {staff ? "their" : "your"} Google Calendar.</>;
+            })()}
           </div>
         ) : null}
         {canConnect && mode !== "client" ? (

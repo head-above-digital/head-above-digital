@@ -82,7 +82,7 @@ export async function completeCalendarOAuth(code: string, receptionistId: string
   }
   if (!email) throw new Error("Google didn't share the account's email address");
   const old = await db.clientCalendar.findUnique({ where: { receptionistId } });
-  const data = { email, refreshToken: seal(tokens.refresh_token), scopes: tokens.scope ?? "", connectedBy: by, connectedAt: new Date(), lastError: null, calendarId: "primary" };
+  const data = { email, refreshToken: seal(tokens.refresh_token), scopes: tokens.scope ?? "", connectedBy: by, connectedAt: new Date(), lastError: null, lastErrorAt: null, calendarId: "primary" };
   await db.clientCalendar.upsert({ where: { receptionistId }, create: { receptionistId, ...data }, update: data });
   if (old) await revokeToken(open(old.refreshToken)).catch(() => undefined); // the previous account's access
   return email;

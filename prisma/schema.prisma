@@ -1040,6 +1040,7 @@ model ClientCalendar {
   connectedBy    String?
   connectedAt    DateTime     @default(now())
   lastError      String?
+  lastErrorAt    DateTime? // when it last failed: retried after a while, so a fixed problem clears by itself
 }
 
 // ---------------------------------------------------------------------------

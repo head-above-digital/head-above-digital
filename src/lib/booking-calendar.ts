@@ -1,4 +1,5 @@
 import "server-only";
+import { calendarProblem, retryDue } from "./calendar-error-rules";
 import type { Receptionist } from "@prisma/client";
 import { db } from "./db";
 import { googleConnection, type GoogleAs } from "./google";
@@ -14,7 +15,7 @@ import type { Interval } from "./booking";
 //   existing bookings and blocked time, and confirmations carry an "add to calendar" file.
 
 export type CalendarMode = "client" | "google" | "crm";
-export type BookingCalendar = { mode: CalendarMode; as: GoogleAs; calendarId: string; email: string | null; fallbackFrom?: string | null };
+export type BookingCalendar = { mode: CalendarMode; as: GoogleAs; calendarId: string; email: string | null; fallbackFrom?: string | null; fallbackError?: string | null; retrying?: boolean };
 
 const LIVE_KEY = "calendar.connectLive";
 
@@ -53,22 +54,38 @@ export async function calendarConnectAllowedFor(email: string | null | undefined
 
 /** The client's calendar stopped working: note it, so bookings fall back to the built-in calendar. */
 export async function markClientCalendarBroken(receptionistId: string, err: unknown) {
-  const marked = await db.clientCalendar.updateMany({ where: { receptionistId, lastError: null }, data: { lastError: String((err as Error)?.message ?? err).slice(0, 300) } }).catch(() => ({ count: 0 }));
-  if (!marked.count) return;
-  // Once: a note on the account, so the team can ask the client to reconnect.
+  const message = String((err as Error)?.message ?? err).slice(0, 300);
+  const before = await db.clientCalendar.findUnique({ where: { receptionistId }, select: { lastError: true } }).catch(() => null);
+  if (!before) return;
+  // The time is updated on every failure (it's retried); the account note goes once per outage.
+  await db.clientCalendar.update({ where: { receptionistId }, data: { lastError: message, lastErrorAt: new Date() } }).catch(() => undefined);
+  if (before.lastError) return;
   const r = await db.receptionist.findUnique({ where: { id: receptionistId }, select: { accountId: true, name: true } });
   if (r) {
+    const problem = calendarProblem(message);
     const { recordActivity } = await import("./outreach");
-    await recordActivity({ accountId: r.accountId, type: "NOTE", source: "system", subject: "Google Calendar connection stopped working", body: `${r.name} couldn't reach the client's Google Calendar, so bookings are using the built-in calendar until they reconnect it (portal → Your setup → Connect Google Calendar).` }).catch(() => undefined);
+    await recordActivity({
+      accountId: r.accountId,
+      type: "NOTE",
+      source: "system",
+      subject: problem?.kind === "setup" ? "Google Calendar can't be read: Calendar API is off (our setup)" : "Google Calendar connection stopped working",
+      body: `${r.name} couldn't reach the client's Google Calendar, so bookings use the built-in calendar for now. ${problem?.message ?? ""}${problem?.fixUrl ? ` ${problem.fixUrl}` : ""}`,
+    }).catch(() => undefined);
   }
+}
+
+/** The client's calendar answered again after a failure: back to normal. */
+export async function markClientCalendarWorking(receptionistId: string) {
+  await db.clientCalendar.updateMany({ where: { receptionistId, lastError: { not: null } }, data: { lastError: null, lastErrorAt: null } }).catch(() => undefined);
 }
 
 type R = Pick<Receptionist, "id" | "googleUserId" | "bookingCalendarId" | "lifecycle" | "bookingAddsToCrm" | "agentType">;
 
 export async function calendarFor(r: R): Promise<BookingCalendar> {
   const client = await db.clientCalendar.findUnique({ where: { receptionistId: r.id } });
-  // A connection that stopped working falls back to the built-in calendar until it's reconnected.
-  if (client && !client.lastError) return { mode: "client", as: `cal:${r.id}`, calendarId: client.calendarId, email: client.email };
+  // A connection that stopped working falls back to the built-in calendar, and is tried again every
+  // few minutes (a problem fixed on our side, like the Calendar API being off, clears by itself).
+  if (client && retryDue(client.lastError, client.lastErrorAt)) return { mode: "client", as: `cal:${r.id}`, calendarId: client.calendarId, email: client.email, retrying: Boolean(client.lastError) };
   // Our own lines and demos book into the company or rep's Google calendar, as before; so does a
   // client whose own calendar was shared with the company account.
   const ours = r.bookingAddsToCrm || r.lifecycle === "demo" || r.agentType !== "inbound" || Boolean(r.googleUserId) || r.bookingCalendarId !== "primary";
@@ -76,14 +93,18 @@ export async function calendarFor(r: R): Promise<BookingCalendar> {
     const g = await googleConnection(r.googleUserId);
     if (g.connected && g.calendar) return { mode: "google", as: r.googleUserId, calendarId: r.bookingCalendarId, email: g.email };
   }
-  return { mode: "crm", as: null, calendarId: "crm", email: null, fallbackFrom: client?.lastError ? client.email : null };
+  return { mode: "crm", as: null, calendarId: "crm", email: null, fallbackFrom: client?.lastError ? client.email : null, fallbackError: client?.lastError ?? null };
 }
 
 export const BUILT_IN: BookingCalendar = { mode: "crm", as: null, calendarId: "crm", email: null };
 
 /** Busy time between `from` and `to`: from Google, or the CRM's own bookings and blocks. */
 export async function busyFor(r: R, cal: BookingCalendar, from: Date, to: Date): Promise<Interval[]> {
-  if (cal.mode !== "crm") return busyIntervals(cal.calendarId, from, to, cal.as);
+  if (cal.mode !== "crm") {
+    const busy = await busyIntervals(cal.calendarId, from, to, cal.as);
+    if (cal.retrying) await markClientCalendarWorking(r.id);
+    return busy;
+  }
   const [bookings, blocks] = await Promise.all([
     db.booking.findMany({ where: { receptionistId: r.id, status: { notIn: ["CANCELLED"] }, start: { lt: to }, end: { gt: from } }, select: { start: true, end: true } }),
     db.calendarBlock.findMany({ where: { receptionistId: r.id, start: { lt: to }, end: { gt: from } }, select: { start: true, end: true } }),

@@ -49,7 +49,7 @@ export async function requirePortalAccount(adminAccountId?: string): Promise<{ s
   const session = await getSession();
   if (!session) redirect("/login");
   if (session.role === "ADMIN" || session.role === "REP") {
-    if (!adminAccountId) redirect("/crm");
+    if (!adminAccountId) redirect("/crm/portals");
     // Reps see the portal (callers' details, transcripts, billing) only for clients they own.
     if (session.role === "REP") {
       const account = await db.account.findUnique({ where: { id: adminAccountId }, select: { ownerId: true } });

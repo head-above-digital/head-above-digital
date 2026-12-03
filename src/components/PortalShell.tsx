@@ -2,12 +2,18 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { companyName } from "@/lib/brand";
 import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { supportAddress } from "@/lib/google";
 import { BrandMark } from "@/components/site/BrandLogo";
 import { safeLogo } from "@/lib/email-brand";
 
 export async function PortalShell({ accountId, accountName, adminAccountId, email, children }: { accountId: string; accountName: string; adminAccountId?: string; email: string; children: ReactNode }) {
   const q = adminAccountId ? `?account=${adminAccountId}` : "";
+  // Team preview: switch to another client's portal (admins: all; reps: the accounts they own).
+  const viewer = adminAccountId ? await getSession() : null;
+  const switchTo = viewer && viewer.role !== "CLIENT"
+    ? await db.account.findMany({ where: { receptionists: { some: { agentType: { in: ["inbound", "followup"] } } }, ...(viewer.role === "ADMIN" ? {} : { ownerId: viewer.sub }) }, select: { id: true, name: true }, orderBy: { name: "asc" }, take: 300 })
+    : [];
   const [company, followups, support, branded] = await Promise.all([
     companyName(),
     db.receptionist.count({ where: { accountId, agentType: "followup" } }),
@@ -19,7 +25,17 @@ export async function PortalShell({ accountId, accountName, adminAccountId, emai
   return (
     <div className="min-h-screen">
       {adminAccountId ? (
-        <div className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">Admin preview of {accountName}&apos;s portal · <Link href={`/crm/accounts/${adminAccountId}`}>back to CRM</Link></div>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">
+          <span>Admin preview of {accountName}&apos;s portal · <Link href={`/crm/accounts/${adminAccountId}`}>back to CRM</Link> · <Link href="/crm/portals">all portals</Link></span>
+          {switchTo.length > 1 ? (
+            <form action="/portal" method="get" className="flex items-center gap-1">
+              <select name="account" defaultValue={adminAccountId} className="rounded border border-amber-300 bg-white px-1 py-0.5 text-xs" aria-label="Open another client's portal">
+                {switchTo.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+              <button className="rounded border border-amber-400 bg-white px-2 py-0.5">Open</button>
+            </form>
+          ) : null}
+        </div>
       ) : null}
       <header className="border-b-4 border-dawn-700 bg-dawn-600 text-dawn-100">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">

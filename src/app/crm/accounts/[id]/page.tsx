@@ -154,7 +154,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           {!mine ? null : editing ? <Link href={`/crm/accounts/${account.id}`} className="btn-secondary">Cancel editing</Link> : <Link href={`/crm/accounts/${account.id}?edit=1`} className="btn">✏️ Edit details</Link>}
           {account.driveFolderUrl ? <a href={account.driveFolderUrl} target="_blank" rel="noreferrer" className="btn-secondary">📁 Drive folder</a> : null}
           <form action={createDriveFolders.bind(null, account.id)}><SubmitButton className="btn-secondary" pendingText="Creating…">{account.driveFolderUrl ? "Sync Drive folders" : "Create Drive folders"}</SubmitButton></form>
-          {isClient ? <Link href={`/portal?account=${account.id}`} className="btn-secondary">View portal</Link> : null}
+          {account.receptionists.length && (session.role === "ADMIN" || account.ownerId === session.sub) ? <a href={`/portal?account=${account.id}`} target="_blank" rel="noreferrer" className="btn-secondary hover:no-underline">Open portal ↗</a> : null}
         </>}
       />
       <Flash params={sp} />

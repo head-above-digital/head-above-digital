@@ -218,7 +218,10 @@ export default async function ReceptionistPage({ params, searchParams }: { param
           </div> : null}
 
           {isAdmin && !r.demoExtension && !followup ? <KeepNumberCard r={r} returnTo={returnTo} admin /> : null}
-          {!r.demoExtension && !followup ? <Link href={`/portal/reports?account=${r.accountId}`} className="btn-secondary w-fit">Client&apos;s call reports →</Link> : null}
+          <div className="flex flex-wrap gap-2">
+            {!r.bookingAddsToCrm ? <a href={`/portal?account=${r.accountId}`} target="_blank" rel="noreferrer" className="btn-secondary w-fit hover:no-underline">Open {r.account.name}&apos;s portal ↗</a> : null}
+            {!r.demoExtension && !followup ? <Link href={`/portal/reports?account=${r.accountId}`} className="btn-secondary w-fit">Client&apos;s call reports →</Link> : null}
+          </div>
 
           <CalendarAndBranding r={r} mode={bookingCal.mode} calendarEmail={bookingCal.email} replyTo={callerReplyTo} appUrl={app} returnTo={returnTo} canConnect={clientLine} staff live={await calendarConnectLive()} fallbackFrom={"fallbackFrom" in bookingCal ? bookingCal.fallbackFrom ?? null : null} />
 

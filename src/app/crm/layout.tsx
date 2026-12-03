@@ -30,6 +30,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
     ["/crm", "Dashboard", "Home"],
     ["/crm/accounts", "Accounts", "Accounts"],
     ["/crm/health", "Client health", "Health"],
+    ["/crm/portals", "Client portals", "Portals"],
     ["/crm/pipeline", "Pipeline", "Pipeline"],
     ["/crm/team", "Team", "Team"],
     ["/crm/outreach", "Outreach", "Outreach"],

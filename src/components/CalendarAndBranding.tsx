@@ -26,6 +26,8 @@ export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, r
           </>
         ) : mode === "google" ? (
           <p>{r.name} books into the Google calendar {calendarEmail ? <b>{calendarEmail}</b> : "connected in the CRM"}.</p>
+        ) : fallbackFrom ? (
+          <p>{r.name} books into <b>{fallbackFrom}</b>&apos;s Google Calendar, which can&apos;t be read right now, so <b>online booking is paused</b>: callers&apos; preferred times are taken for {staff ? "the client" : "you"} to confirm, and the booking page asks people to call.</p>
         ) : (
           <p>{r.name} uses the <b>built-in calendar</b>: nothing to set up. Bookings follow {staff ? "their" : "your"} business hours, never overlap, and each customer gets a branded confirmation with an &ldquo;add to calendar&rdquo; invite.</p>
         )}
@@ -36,13 +38,14 @@ export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, r
               if (problem?.kind === "setup") {
                 return staff
                   ? <>{fallbackFrom}&apos;s Google Calendar can&apos;t be read right now. {problem.message} {problem.fixUrl ? <a href={problem.fixUrl} target="_blank" rel="noreferrer" className="font-semibold">Turn on the Calendar API ↗</a> : null}</>
-                  : <>We&apos;re fixing a connection problem on our side with {fallbackFrom}&apos;s Google Calendar. Bookings are safely using the built-in calendar meanwhile and go back to your calendar automatically: nothing for you to do.</>;
+                  : <>We&apos;re fixing a connection problem on our side with {fallbackFrom}&apos;s Google Calendar. Bookings start again on their own once it&apos;s fixed: nothing for you to do.</>;
               }
-              if (problem?.kind === "temporary") return <>Google Calendar didn&apos;t answer for {fallbackFrom}. Bookings are safely using the built-in calendar and it&apos;s retried every 10 minutes.</>;
-              return <>The connection to {fallbackFrom}&apos;s Google Calendar stopped working (it may have been removed in Google). Bookings are safely using the built-in calendar meanwhile. Reconnect to go back to {staff ? "their" : "your"} Google Calendar.</>;
+              if (problem?.kind === "temporary") return <>Google Calendar didn&apos;t answer for {fallbackFrom}. It&apos;s retried every 10 minutes and bookings start again on their own.</>;
+              return <>The connection to {fallbackFrom}&apos;s Google Calendar stopped working (access may have been removed in Google). Reconnect it to start bookings again, or disconnect it to use the built-in calendar instead.</>;
             })()}
           </div>
         ) : null}
+        {fallbackFrom ? <form action={disconnectCalendar.bind(null, r.id, returnTo)}><button className="text-xs underline">Disconnect {fallbackFrom}&apos;s calendar and use the built-in calendar</button></form> : null}
         {canConnect && mode !== "client" ? (
           <div className="rounded-[10px] bg-dawn-50 p-3">
             <p className="mb-2 text-xs text-slate-600">{live ? <><b>Recommended:</b> connect {staff ? "their" : "your"} Google Calendar so {staff ? "their" : "your"} own appointments block bookings and invites come from {staff ? "their" : "your"} calendar. About 30 seconds.</> : "Use Google Calendar? Connect it so your own appointments block bookings and invites come from your calendar. About 30 seconds."}</p>

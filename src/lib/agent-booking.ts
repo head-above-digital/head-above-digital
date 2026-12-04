@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Receptionist } from "@prisma/client";
 import { db } from "./db";
-import { BUILT_IN, busyFor, calendarFor, markClientCalendarBroken, placeBooking, removeBookingEvent, replyToAddress, type BookingCalendar } from "./booking-calendar";
+import { busyFor, calendarFor, markClientCalendarBroken, placeBooking, removeBookingEvent, replyToAddress, type BookingCalendar } from "./booking-calendar";
 import { candidateSlots, closedDates, formatSlot, freeSlots, localDate, isoDate, parseWeeklyHours, pickSlots, type SlotRules } from "./booking";
 import { recordActivity } from "./outreach";
 import { normalizeDomain } from "./utils";
@@ -34,19 +34,31 @@ async function ready(r: Receptionist): Promise<string | null> {
   return null;
 }
 
+/** The client's own Google Calendar can't be read: no live booking (it could double-book them). */
+export class CalendarUnavailable extends Error {
+  constructor() {
+    super("The client's calendar can't be read right now");
+  }
+}
+
+/**
+ * Open slots by the rules and the calendar. When the client's own Google Calendar is connected but
+ * can't be read (now, or since an earlier failure that hasn't been retried yet), throws
+ * CalendarUnavailable instead of falling back to the built-in calendar, which can't see their
+ * appointments. Bookings pause until the calendar answers again (retried every 10 minutes).
+ */
 async function openSlots(r: Receptionist, now: Date, cal?: BookingCalendar) {
   const rules = slotRules(r);
-  let calendar = cal ?? (await calendarFor(r));
+  const calendar = cal ?? (await calendarFor(r));
+  if (calendar.mode === "crm" && calendar.fallbackFrom) throw new CalendarUnavailable();
   const until = new Date(now.getTime() + (rules.daysAhead + 1) * 86400_000);
   let busy;
   try {
     busy = await busyFor(r, calendar, now, until);
   } catch (err) {
-    // The client's own calendar failed (disconnected at Google, expired): the built-in calendar takes over.
     if (calendar.mode !== "client") throw err;
     await markClientCalendarBroken(r.id, err);
-    calendar = BUILT_IN;
-    busy = await busyFor(r, calendar, now, until);
+    throw new CalendarUnavailable();
   }
   return { rules, slots: freeSlots(rules, now, busy), calendar };
 }
@@ -55,7 +67,12 @@ async function openSlots(r: Receptionist, now: Date, cal?: BookingCalendar) {
 export async function openings(r: Receptionist, now = new Date()): Promise<{ ready: boolean; slots: Date[]; message?: string }> {
   const notReady = await ready(r);
   if (notReady) return { ready: false, slots: [], message: notReady };
-  return { ready: true, slots: (await openSlots(r, now)).slots };
+  try {
+    return { ready: true, slots: (await openSlots(r, now)).slots };
+  } catch (err) {
+    if (err instanceof CalendarUnavailable) return { ready: false, slots: [], message: FALLBACK };
+    throw err;
+  }
 }
 
 /** A rescheduled booking: cancel the old one and take it off the calendar. */
@@ -69,7 +86,13 @@ async function cancelReplaced(r: Receptionist, oldId: string) {
 export async function availability(r: Receptionist, input: { preferred_date?: string; time_of_day?: string }, now = new Date()) {
   const notReady = await ready(r);
   if (notReady) return { available: false, message: notReady };
-  const { slots } = await openSlots(r, now);
+  let slots: Date[];
+  try {
+    slots = (await openSlots(r, now)).slots;
+  } catch (err) {
+    if (err instanceof CalendarUnavailable) return { available: false, message: FALLBACK };
+    throw err;
+  }
   const today = localDate(now, r.timezone);
   const base = { timezone: r.timezone, today: `${isoDate(today.y, today.m, today.d)} (${formatSlot(now, r.timezone).split(" at ")[0]})` };
   if (!slots.length) return { ...base, available: false, slots: [], message: `No openings in the next ${r.bookingDaysAhead} days. ${FALLBACK}` };
@@ -137,7 +160,13 @@ export async function book(r: Receptionist, input: BookingInput, now = new Date(
   const channel = followUpEnabled(r, "booking") ? pickChannel(r.followUpChannel, preference, input.caller_phone.trim(), email) : null;
 
   // The slot must still be a valid opening (rules + calendar), so a stale or invented time can't book.
-  const opened = await openSlots(r, now, cal);
+  let opened;
+  try {
+    opened = await openSlots(r, now, cal);
+  } catch (err) {
+    if (err instanceof CalendarUnavailable) return { booked: false, message: FALLBACK };
+    throw err;
+  }
   const { rules, slots } = opened;
   cal = opened.calendar;
   if (!slots.some((s) => s.getTime() === start.getTime())) {
@@ -182,10 +211,11 @@ export async function book(r: Receptionist, input: BookingInput, now = new Date(
   try {
     event = await placeOn(cal);
   } catch (err) {
+    // The client's calendar stopped answering between the check and the booking: don't book
+    // around it (it could double-book them); take their preferred times instead.
     if (cal.mode !== "client") throw err;
     await markClientCalendarBroken(r.id, err);
-    cal = BUILT_IN;
-    event = await placeOn(cal);
+    return { booked: false, message: FALLBACK };
   }
 
   // Every booking is recorded: reminders, no-show rebooking and review requests run from it.

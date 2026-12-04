@@ -52,7 +52,7 @@ export async function calendarConnectAllowedFor(email: string | null | undefined
   return Boolean(email) && (await calendarConnectTesters()).includes(email!.toLowerCase());
 }
 
-/** The client's calendar stopped working: note it, so bookings fall back to the built-in calendar. */
+/** The client's calendar stopped working: note it (online booking pauses until it answers again). */
 export async function markClientCalendarBroken(receptionistId: string, err: unknown) {
   const message = String((err as Error)?.message ?? err).slice(0, 300);
   const before = await db.clientCalendar.findUnique({ where: { receptionistId }, select: { lastError: true } }).catch(() => null);
@@ -69,7 +69,7 @@ export async function markClientCalendarBroken(receptionistId: string, err: unkn
       type: "NOTE",
       source: "system",
       subject: problem?.kind === "setup" ? "Google Calendar can't be read: Calendar API is off (our setup)" : "Google Calendar connection stopped working",
-      body: `${r.name} couldn't reach the client's Google Calendar, so bookings use the built-in calendar for now. ${problem?.message ?? ""}${problem?.fixUrl ? ` ${problem.fixUrl}` : ""}`,
+      body: `${r.name} couldn't reach the client's Google Calendar, so online booking is paused (callers' preferred times are taken for the client to confirm) until it works again. ${problem?.message ?? ""}${problem?.fixUrl ? ` ${problem.fixUrl}` : ""}`,
     }).catch(() => undefined);
   }
 }
@@ -83,7 +83,7 @@ type R = Pick<Receptionist, "id" | "googleUserId" | "bookingCalendarId" | "lifec
 
 export async function calendarFor(r: R): Promise<BookingCalendar> {
   const client = await db.clientCalendar.findUnique({ where: { receptionistId: r.id } });
-  // A connection that stopped working falls back to the built-in calendar, and is tried again every
+  // A connection that stopped working pauses booking (agent-booking.ts), and is tried again every
   // few minutes (a problem fixed on our side, like the Calendar API being off, clears by itself).
   if (client && retryDue(client.lastError, client.lastErrorAt)) return { mode: "client", as: `cal:${r.id}`, calendarId: client.calendarId, email: client.email, retrying: Boolean(client.lastError) };
   // Our own lines and demos book into the company or rep's Google calendar, as before; so does a

@@ -36,7 +36,10 @@ export async function bookFromLink(key: string, form: FormData) {
   const business = field(form, "business", 160);
   const businessType = field(form, "businessType", 60);
   const res = await book(r, { start_iso: slot, caller_name: name, caller_phone: phone, caller_email: email.includes("@") ? email : undefined, summary_method: "text", source: "link", replaces_id: replacesId, notes: "Booked from the online booking link.", ...(r.bookingAddsToCrm && business ? { business_name: business, business_type: businessType || undefined } : {}) });
-  if (!res.booked) back(res.message.includes("taken") ? "Sorry, that time was just taken. Please pick another." : "That time can't be booked any more. Please pick another.");
+  if (!res.booked) {
+    if (res.message.startsWith("Live booking is unavailable")) back(`Online booking is paused right now.${r.businessNumber ? ` Please call us at ${r.businessNumber}` : " Please call us"} and we'll find a time.`);
+    back(res.message.includes("taken") ? "Sorry, that time was just taken. Please pick another." : "That time can't be booked any more. Please pick another.");
+  }
   // The page promises a confirmation text: send one if the receptionist's own confirmations are off.
   if (res.confirmation === "none") {
     await textCustomer(r, phone, `${r.businessName}: you're booked for ${r.bookingTitle.toLowerCase()} on ${res.label}. Need to change it? Just reply to this text.`, "confirm").catch((e) => console.error("link confirmation", e));

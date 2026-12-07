@@ -1,5 +1,5 @@
 import { calendarProblem } from "@/lib/calendar-error-rules";
-import { brandFromWebsite, createCalendarFeed, disconnectCalendar, saveEmailBranding } from "@/app/customer-actions";
+import { brandFromWebsite, checkCalendarConnection, createCalendarFeed, disconnectCalendar, saveEmailBranding } from "@/app/customer-actions";
 import { brandedHtml, safeColor } from "@/lib/email-brand";
 import type { CalendarMode } from "@/lib/booking-calendar";
 
@@ -22,7 +22,10 @@ export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, r
         {mode === "client" ? (
           <>
             <p>{r.name} books into <b>{calendarEmail}</b>&apos;s Google Calendar and checks it for busy times. Invites come from that calendar.</p>
-            <form action={disconnectCalendar.bind(null, r.id, returnTo)}><button className="text-xs underline">Disconnect calendar</button></form>
+            <div className="flex flex-wrap gap-3">
+              <form action={checkCalendarConnection.bind(null, r.id, returnTo)}><button className="btn-secondary px-2 py-1 text-xs">Check connection</button></form>
+              <form action={disconnectCalendar.bind(null, r.id, returnTo)}><button className="text-xs underline">Disconnect calendar</button></form>
+            </div>
           </>
         ) : mode === "google" ? (
           <p>{r.name} books into the Google calendar {calendarEmail ? <b>{calendarEmail}</b> : "connected in the CRM"}.</p>
@@ -45,6 +48,7 @@ export function CalendarAndBranding({ r, mode, calendarEmail, replyTo, appUrl, r
             })()}
           </div>
         ) : null}
+        {fallbackFrom ? <form action={checkCalendarConnection.bind(null, r.id, returnTo)}><button className="btn-secondary px-2 py-1 text-xs">Check the connection again</button></form> : null}
         {fallbackFrom ? <form action={disconnectCalendar.bind(null, r.id, returnTo)}><button className="text-xs underline">Disconnect {fallbackFrom}&apos;s calendar and use the built-in calendar</button></form> : null}
         {canConnect && mode !== "client" ? (
           <div className="rounded-[10px] bg-dawn-50 p-3">

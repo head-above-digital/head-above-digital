@@ -267,6 +267,37 @@ export async function disconnectCalendar(receptionistId: string, returnTo: strin
   done(returnTo, "Calendar disconnected. New bookings use the built-in calendar.");
 }
 
+/**
+ * Booking calendar → Check connection: read the connected Google Calendar now and say exactly what
+ * it sees (busy times in the next 3 days, in the business's time zone and the calendar's own), or
+ * Google's error. A working answer also ends a pause from an earlier failure.
+ */
+export async function checkCalendarConnection(receptionistId: string, returnTo: string) {
+  await guard(receptionistId);
+  const r = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId }, select: { timezone: true } });
+  const cal = await db.clientCalendar.findUnique({ where: { receptionistId } });
+  if (!cal) done(returnTo, "No Google Calendar is connected: bookings use the built-in calendar.", "error");
+  const { busyIntervals, calendarTimezone } = await import("@/lib/calendar");
+  const { markClientCalendarBroken, markClientCalendarWorking } = await import("@/lib/booking-calendar");
+  const { calendarProblem } = await import("@/lib/calendar-error-rules");
+  const { formatSlot } = await import("@/lib/booking");
+  const now = new Date();
+  try {
+    const busy = await busyIntervals(cal!.calendarId, now, new Date(now.getTime() + 3 * 86400_000), `cal:${receptionistId}`);
+    await markClientCalendarWorking(receptionistId);
+    const calTz = await calendarTimezone(cal!.calendarId, `cal:${receptionistId}`).catch(() => null);
+    const time = (d: Date) => formatSlot(d, r.timezone);
+    const list = busy.slice(0, 6).map((b) => `${time(b.start)}–${time(b.end).split(" at ")[1]}`).join("; ");
+    const tzNote = calTz && calTz !== r.timezone ? ` Note: ${cal!.email}'s Google Calendar is set to ${calTz}, but this receptionist uses ${r.timezone}. Events are compared at the same moment, so a 9am block in ${calTz} isn't 9am here: set both to the same time zone.` : "";
+    done(returnTo, `Connected to ${cal!.email}. ${busy.length ? `Busy in the next 3 days (${r.timezone}): ${list}${busy.length > 6 ? "…" : ""}.` : "No busy times in the next 3 days. If you have a block, check it's on this calendar and set to Busy (not Free)."}${tzNote}`);
+  } catch (err) {
+    await markClientCalendarBroken(receptionistId, err);
+    const message = String((err as Error)?.message ?? err).slice(0, 300);
+    const problem = calendarProblem(message);
+    done(returnTo, `${cal!.email}'s calendar can't be read. Google said: ${message}${problem ? ` What to do: ${problem.message}${problem.fixUrl ? ` ${problem.fixUrl}` : ""}` : ""}`, "error");
+  }
+}
+
 /** The private link the owner's phone calendar subscribes to. */
 export async function createCalendarFeed(receptionistId: string, returnTo: string) {
   await guard(receptionistId);

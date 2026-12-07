@@ -60,3 +60,12 @@ export async function deleteEvent(calendarId: string, eventId: string, as?: Goog
     if (!/\b(404|410)\b/.test(String(err))) throw err;
   }
 }
+
+/**
+ * The calendar's own time zone (its Google Calendar setting). Read from an events listing, which
+ * the calendar.events permission allows; the calendar settings endpoints need wider permissions.
+ */
+export async function calendarTimezone(calendarId: string, as?: GoogleAs): Promise<string | null> {
+  const res = await googleFetch<{ timeZone?: string }>(`${API}/calendars/${encodeURIComponent(calendarId)}/events?maxResults=1&fields=timeZone`, {}, as);
+  return res.timeZone ?? null;
+}

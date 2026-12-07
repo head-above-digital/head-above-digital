@@ -340,7 +340,7 @@ describe("yearly billing", async () => {
 // --- Answer path, voice models, warm ping, professionals industry (Nov 24) ---------------------
 import { ANSWER_BUDGET_MS, plainCallerContext, TtlCache, withBudget } from "@/lib/answer-path-rules";
 import { DEFAULT_VOICE_MODELS, parseTierChoice, validVoiceModel, voiceModelFor, voiceModels, voiceTierFor } from "@/lib/voice-model-rules";
-import { inWarmHours } from "../infra/cloudflare/warm-worker/worker.js";
+import { inWarmHours } from "../src/lib/warm-hours";
 import { INDUSTRIES, TRADE_KEYS } from "@/lib/site-content";
 import { tradeFor, TRADE_QUESTIONS } from "@/lib/discovery-rules";
 import { templateFor } from "@/lib/agent-templates";

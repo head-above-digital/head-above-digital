@@ -3,7 +3,7 @@
 // manage their own receptionist's; the team any it can access.
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { canAccessReceptionist } from "@/lib/access";
@@ -282,6 +282,9 @@ export async function checkCalendarConnection(receptionistId: string, returnTo: 
   const { calendarProblem } = await import("@/lib/calendar-error-rules");
   const { formatSlot } = await import("@/lib/booking");
   const now = new Date();
+  // Read first, then report: the report is a redirect, which must not happen inside the try
+  // (Next.js redirects by throwing, and the catch would record it as a calendar failure).
+  let result: { ok: true; message: string } | { ok: false; message: string };
   try {
     const busy = await busyIntervals(cal!.calendarId, now, new Date(now.getTime() + 3 * 86400_000), `cal:${receptionistId}`);
     await markClientCalendarWorking(receptionistId);
@@ -289,13 +292,15 @@ export async function checkCalendarConnection(receptionistId: string, returnTo: 
     const time = (d: Date) => formatSlot(d, r.timezone);
     const list = busy.slice(0, 6).map((b) => `${time(b.start)}–${time(b.end).split(" at ")[1]}`).join("; ");
     const tzNote = calTz && calTz !== r.timezone ? ` Note: ${cal!.email}'s Google Calendar is set to ${calTz}, but this receptionist uses ${r.timezone}. Events are compared at the same moment, so a 9am block in ${calTz} isn't 9am here: set both to the same time zone.` : "";
-    done(returnTo, `Connected to ${cal!.email}. ${busy.length ? `Busy in the next 3 days (${r.timezone}): ${list}${busy.length > 6 ? "…" : ""}.` : "No busy times in the next 3 days. If you have a block, check it's on this calendar and set to Busy (not Free)."}${tzNote}`);
+    result = { ok: true, message: `Connected to ${cal!.email}. ${busy.length ? `Busy in the next 3 days (${r.timezone}): ${list}${busy.length > 6 ? "…" : ""}.` : "No busy times in the next 3 days. If you have a block, check it's on this calendar and set to Busy (not Free)."}${tzNote} Online booking is on.` };
   } catch (err) {
+    unstable_rethrow(err);
     await markClientCalendarBroken(receptionistId, err);
     const message = String((err as Error)?.message ?? err).slice(0, 300);
     const problem = calendarProblem(message);
-    done(returnTo, `${cal!.email}'s calendar can't be read. Google said: ${message}${problem ? ` What to do: ${problem.message}${problem.fixUrl ? ` ${problem.fixUrl}` : ""}` : ""}`, "error");
+    result = { ok: false, message: `${cal!.email}'s calendar can't be read. Google said: ${message}${problem ? ` What to do: ${problem.message}${problem.fixUrl ? ` ${problem.fixUrl}` : ""}` : ""}` };
   }
+  done(returnTo, result.message, result.ok ? "notice" : "error");
 }
 
 /** The private link the owner's phone calendar subscribes to. */

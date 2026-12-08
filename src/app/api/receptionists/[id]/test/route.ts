@@ -18,7 +18,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .slice(-30)
     .map((m) => ({ role: m.role as "user" | "assistant", content: m.content.slice(0, 4000) }));
   if (!messages.length || messages[0]!.role !== "user") return NextResponse.json({ error: "Start with a caller message" }, { status: 400 });
-  const r = await db.receptionist.findUniqueOrThrow({ where: { id }, include: { knowledge: true } });
+  const r = await db.receptionist.findUniqueOrThrow({ where: { id }, include: { knowledge: true, account: { select: { industry: true } } } });
   try {
     // The test chat has no calendar tools, so it uses the collect-preferred-times flow.
     // Follow-up agents are tested against a sample website lead.

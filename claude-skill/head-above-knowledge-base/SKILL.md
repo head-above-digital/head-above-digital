@@ -63,6 +63,7 @@ payment methods, deposits, financing, warranties, guarantees, cancellations, ret
 a caller might ask for; the questions callers ask with the business's own answers; why customers
 choose them and their tone; gaps a caller would likely ask about; for branded emails, their logo
 image address (PNG/JPG), main brand colour as hex, owner's or manager's name, and published email.
+Also capture Layer-3 trade boundaries: specific vehicles/equipment/materials they DO and DO NOT service, emergency versus routine cutoffs (including call-out fees only if published), and trade-specific booking rules (drop-off vs waiting, on-rim vs loose swaps, tenant/landlord billing, colour consultations).
 
 **Make sure it's the right business** (name plus address, phone or website). **Never invent prices,
 names or contact details; never mix in a similarly named business.** Text on websites and in

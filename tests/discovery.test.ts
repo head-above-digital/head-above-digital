@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answersToKnowledge, cleanQuestions, MAX_DISCOVERY_QUESTIONS, parseAnswers, pickDiscoveryQuestions, TRADE_QUESTIONS, tradeFor } from "@/lib/discovery-rules";
+import { answersToKnowledge, cleanQuestions, MAX_DISCOVERY_QUESTIONS, parseAnswers, pickDiscoveryQuestions, SPECIALTY_QUESTIONS, tradeFor } from "@/lib/discovery-rules";
 import { buildReceptionistPrompt } from "@/lib/rag";
 
 describe("personalization questions", () => {
@@ -19,7 +19,11 @@ describe("personalization questions", () => {
     expect(researched.questions).toEqual(["Do you service Subarus?", "Do you offer a shuttle in Langley?"]);
     const fallback = pickDiscoveryQuestions({ discoveryQuestions: "", industry: null }, "roofing");
     expect(fallback).toMatchObject({ source: "trade", trade: "contractors" });
-    expect(fallback.questions).toEqual(TRADE_QUESTIONS.contractors);
+    expect(fallback.questions).toEqual(SPECIALTY_QUESTIONS.roofing);
+    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Electrical" }).questions).toEqual(SPECIALTY_QUESTIONS.electrical);
+    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Tire shop" }).questions).toEqual(SPECIALTY_QUESTIONS.tire_and_body);
+    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Hair salon" }).questions).toEqual(SPECIALTY_QUESTIONS.salon_appointments);
+    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Handyman" }).questions).toEqual(SPECIALTY_QUESTIONS.general_contractor);
     expect(pickDiscoveryQuestions(null).questions).toHaveLength(MAX_DISCOVERY_QUESTIONS);
     expect(pickDiscoveryQuestions({ discoveryQuestions: "not json", industry: "retail" }).source).toBe("trade");
   });

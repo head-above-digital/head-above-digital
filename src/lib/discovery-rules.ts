@@ -3,6 +3,7 @@
 // get the set for their type of business. Answers go into the prospect's demo agent.
 
 import { looksLikeInstructions } from "./safety-rules";
+import { specialtyFor, type SpecialtyKey } from "./trade-playbooks";
 
 export const MAX_DISCOVERY_QUESTIONS = 5;
 
@@ -46,6 +47,57 @@ export const TRADE_QUESTIONS: Record<DiscoveryTrade, string[]> = {
   ],
 };
 
+/** Granular 5-question discovery sets keyed by voice specialty (tradeFor stays unchanged). */
+export const SPECIALTY_QUESTIONS: Record<SpecialtyKey, string[]> = {
+  electrical: [
+    "Do you handle both residential and commercial work, and do you turn down any jobs like knob-and-tube or small fixture swaps?",
+    "What is your standard service-call or diagnostic fee, and does it apply toward the repair if the caller books?",
+    "Do you offer 24/7 emergency dispatch, and what electrical issues should ring your cell right away?",
+    "Do callers mostly book EV charger / panel upgrade quotes, troubleshooting visits, or both?",
+    "How should calls from building inspectors, suppliers, or sub-trades be handled?",
+  ],
+  plumbing: [
+    "What plumbing and drain jobs do you focus on (repairs, drain clearing, water heaters, perimeter drains), and what do you turn down?",
+    "What counts as an after-hours or emergency dispatch (burst pipes, sewer backups, no hot water), and what is the call-out fee?",
+    "When a tenant or strata resident calls, can we book them directly or do you need owner or property manager approval first?",
+    "What should the receptionist say when someone asks for a flat price over the phone before a plumber sees it?",
+    "When a supplier or property manager calls, who should those calls go to?",
+  ],
+  hvac: [
+    "Which systems do you service most (gas furnaces, heat pumps, boilers, central AC), and are there brands or fuels you don't touch?",
+    "What is your diagnostic call-out fee, and do you offer annual maintenance plans or financing?",
+    "During extreme cold or heat, who gets urgent transfer vs next-available booking?",
+    "How should the receptionist handle questions about heat-pump rebates or efficiency incentives?",
+    "Which areas do you cover, and do you offer free replacement quotes?",
+  ],
+  roofing: [
+    "What roof types do you work on (shingles, metal, flat torch-on, cedar, gutters), and is there a minimum job size?",
+    "Do you offer emergency tarping for active leaks during storms, and how should those calls be escalated?",
+    "Are roof replacement estimates free, and what site details help most before you roll a truck?",
+    "What workmanship and manufacturer warranties can the receptionist mention?",
+    "Which towns or regions do you service?",
+  ],
+  general_contractor: TRADE_QUESTIONS.contractors,
+  auto_repair: TRADE_QUESTIONS.mechanics,
+  tire_and_body: [
+    "What tire, alignment, glass, or collision work do you specialize in, and do you hold seasonal tires in storage?",
+    "For seasonal swaps, how much longer does an off-rim swap take compared to tires already mounted on rims?",
+    "Are you ICBC or insurance accredited for collision and windshield claims, and do you have courtesy cars?",
+    "What should the receptionist say about torque re-checks, tire quotes over the phone, and wheel-lock keys?",
+    "Where should calls from insurance adjusters, tow trucks, or parts suppliers go?",
+  ],
+  retail_storefront: TRADE_QUESTIONS.retail,
+  salon_appointments: [
+    "What are your top booked services (cuts, fades, roots, balayage, nails, spa) and how long should the receptionist allow for each?",
+    "Do guests book with a specific stylist, first available, or walk in?",
+    "Do any colour or specialty appointments require a phone consultation or deposit before booking?",
+    "What is your late-arrival grace window and cancellation notice policy?",
+    "Where is parking or transit located, and when should product reps or deliveries go to a message?",
+  ],
+  professional: TRADE_QUESTIONS.professionals,
+  general: TRADE_QUESTIONS.general,
+};
+
 /** The question set for a business type as the CRM or the caller describes it. */
 export function tradeFor(industry: string | null | undefined): DiscoveryTrade {
   const s = (industry ?? "").toLowerCase();
@@ -84,7 +136,8 @@ export function pickDiscoveryQuestions(account: { discoveryQuestions?: string | 
   }
   const trade = tradeFor(account?.industry || businessType);
   if (researched.length) return { source: "research", trade, questions: researched };
-  return { source: "trade", trade, questions: TRADE_QUESTIONS[trade].slice(0, MAX_DISCOVERY_QUESTIONS) };
+  const specialty = specialtyFor(account?.industry || businessType);
+  return { source: "trade", trade, questions: SPECIALTY_QUESTIONS[specialty].slice(0, MAX_DISCOVERY_QUESTIONS) };
 }
 
 export type QA = { question: string; answer: string };

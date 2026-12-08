@@ -5,11 +5,34 @@
 // Safety rules aren't here: they're generated into every prompt on sync (safety-rules.ts) and
 // can't be edited per agent.
 
+import { layer1KnowledgeFor, specialtyFor, type SpecialtyKey } from "./trade-playbooks";
 import { tradeFor } from "./discovery-rules";
 
-export type TemplateKey = "auto_repair" | "contractor" | "retail" | "professional" | "general" | "followup";
+export type TemplateKey =
+  | "electrical"
+  | "plumbing"
+  | "hvac"
+  | "roofing"
+  | "contractor"
+  | "auto_repair"
+  | "tire_and_body"
+  | "retail"
+  | "salon"
+  | "professional"
+  | "general"
+  | "followup";
 
 type KbStarter = { category: string; title: string; content: string; active: boolean };
+
+function dedupeStarters(items: KbStarter[]): KbStarter[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = item.title.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export type AgentTemplate = {
   key: TemplateKey;
@@ -56,6 +79,130 @@ const COMMON_FILL_INS: KbStarter[] = [
 ];
 
 export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
+  electrical: {
+    key: "electrical",
+    label: "Electrical contractor",
+    settings: {
+      persona: "Warm, clear and calm, like a seasoned electrical dispatcher. Plain words, one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "If there is sparking, arcing, smoke, a burning smell, or an injury, tell them to stay clear and call 911 if there is fire or smoke, then transfer or take an urgent dispatch message. Downed street lines belong to the power utility; suppliers and inspectors get a message for the owner.",
+      bookingTitle: "Electrical service / estimate",
+      bookingSlotMinutes: 60,
+      bookingHours: "Mon-Fri 08:00-17:00",
+      bookingMinNoticeHours: 4,
+      bookingDaysAhead: 21,
+      bookingQuestions: "What's the electrical issue or project, and is everything currently safe?\nWhat's the address of the property?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("electrical"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Electrical services offered", "Panel upgrades, EV chargers, troubleshooting, renovations, commercial work, and jobs turned down."),
+      fillIn("POLICY", "Call-out fees, permits and after-hours", "Service-call or diagnostic fee, electrical permits, free-estimate boundaries, and emergency after-hours rates."),
+      fillIn("POLICY", "Licences, insurance and warranty", "Electrical contractor licence, liability insurance, WorkSafe/WCB coverage, and workmanship warranty."),
+    ]),
+  },
+  plumbing: {
+    key: "plumbing",
+    label: "Plumbing & drain",
+    settings: {
+      persona: "Calm, practical and reassuring, like an experienced plumbing dispatcher. Plain words, one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "If they smell gas, tell them to leave right away and call 911 or the gas utility from outside. Active flooding, burst pipes, or backed-up sewage are urgent—offer to transfer or take an immediate dispatch message. Tenants need owner or property manager authorization for billing.",
+      bookingTitle: "Plumbing service visit",
+      bookingSlotMinutes: 60,
+      bookingHours: "Mon-Fri 08:00-17:00",
+      bookingMinNoticeHours: 2,
+      bookingDaysAhead: 21,
+      bookingQuestions: "What's the plumbing or drain issue, and is water actively leaking right now?\nWhat's the address of the property?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("plumbing"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Plumbing and drain services", "Leaks, drain clearing, hydro-jetting, hot water tanks, tankless units, perimeter drains, and jobs not taken."),
+      fillIn("POLICY", "Call-out fee and emergency dispatch", "Dispatch or diagnostic fee, after-hours rates, and separate charges for camera inspections or hydro-jetting."),
+      fillIn("POLICY", "Warranty and strata / tenant work", "Workmanship warranty and authorization rules for tenants, landlords, and strata buildings."),
+    ]),
+  },
+  hvac: {
+    key: "hvac",
+    label: "HVAC / heating & cooling",
+    settings: {
+      persona: "Calm, knowledgeable and clear, like a seasoned HVAC service coordinator. Plain words, one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "If a carbon monoxide alarm is sounding or anyone smells rotten-egg gas, tell them to leave right away and call 911 or the gas utility from outside. No heat in cold weather (especially for seniors or infants) or critical cooling failure is urgent—offer to transfer or take an immediate dispatch message.",
+      bookingTitle: "HVAC service / quote",
+      bookingSlotMinutes: 60,
+      bookingHours: "Mon-Fri 08:00-17:00",
+      bookingMinNoticeHours: 2,
+      bookingDaysAhead: 21,
+      bookingQuestions: "Is this for a furnace, heat pump, boiler or air conditioner, and what is it doing?\nWhat's the property address?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("hvac"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Heating and cooling systems serviced", "Furnaces, heat pumps, air conditioners, boilers, ductwork, brands serviced, and systems not worked on."),
+      fillIn("POLICY", "Diagnostic fees and maintenance plans", "Diagnostic call-out fee, whether it applies toward repair, and annual tune-up or maintenance plans."),
+      fillIn("POLICY", "Rebates, financing and warranties", "Financing options, parts and labour warranties, and how rebate eligibility is assessed during an in-home quote."),
+    ]),
+  },
+  roofing: {
+    key: "roofing",
+    label: "Roofing & exteriors",
+    settings: {
+      persona: "Steady, helpful and practical, like an experienced roofing office coordinator. Plain words, one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "Active interior leaks or storm damage with water entering now are urgent—offer to transfer or take a priority message for tarping. Suppliers, crews, and inspectors get a direct message for the project manager.",
+      bookingTitle: "Roof inspection / estimate",
+      bookingSlotMinutes: 60,
+      bookingHours: "Mon-Fri 08:00-17:00",
+      bookingMinNoticeHours: 4,
+      bookingDaysAhead: 21,
+      bookingQuestions: "Is there an active leak right now or are you looking for an estimate, and what roof material is it?\nWhat's the address of the property?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("roofing"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Roofing and exterior services", "Shingle, metal, cedar, flat torch-on roofs, leak repairs, gutters, skylights, and minimum job sizes."),
+      fillIn("POLICY", "Estimates and emergency tarping", "Whether roof estimates are free, how storm tarping works, and safety limits in high wind or rain."),
+      fillIn("POLICY", "Warranty and WCB / insurance", "Workmanship warranty, manufacturer material warranties, liability insurance, and WCB coverage."),
+    ]),
+  },
   auto_repair: {
     key: "auto_repair",
     label: "Auto repair / mechanic",
@@ -78,21 +225,53 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
       checkinsOn: true,
       checkinThreshold: 3,
     },
-    knowledge: [
+    knowledge: dedupeStarters([
       ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("auto_repair"),
       ...COMMON_FILL_INS,
       fillIn("SERVICE", "Services and vehicles", "Repairs and maintenance offered, and anything not worked on (makes, diesel, EVs)."),
       fillIn("FAQ", "Shuttle, loaners and waiting", "Courtesy car, shuttle or waiting area, and drop-off/key procedure."),
       fillIn("POLICY", "Warranty and diagnostics", "Warranty on parts and labour; diagnostic fee and whether it applies to the repair."),
-    ],
+    ]),
+  },
+  tire_and_body: {
+    key: "tire_and_body",
+    label: "Tires, wheels & collision body",
+    settings: {
+      persona: "Friendly, sharp and organized, like an experienced tire and collision service writer. Plain words, one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "If a driver was just in a collision, is stranded, unsafe to drive, upset, or asks for a person, offer to transfer or take an urgent message. Insurance adjusters, tow drivers, and parts vendors go to the shop desk or an urgent message.",
+      bookingTitle: "Shop appointment / estimate",
+      bookingSlotMinutes: 30,
+      bookingHours: "Mon-Fri 08:00-17:00",
+      bookingMinNoticeHours: 2,
+      bookingDaysAhead: 21,
+      bookingQuestions: "What's the year, make and model of the vehicle?\nAre you calling about tires/wheels (including size or on/off rims) or body/glass damage?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("tire_and_body"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Tires, alignments and collision services", "Seasonal changeovers, tire brands and sizes stocked, wheel alignments, auto glass, paintless dent repair, and collision work."),
+      fillIn("FAQ", "Tire storage, on-rim swaps and loaners", "Seasonal tire storage fees, turnaround for on-rim versus loose swaps, courtesy cars, and insurance accreditation."),
+      fillIn("POLICY", "Wheel torque re-checks and warranty", "Lug-nut torque re-check timing, road-hazard coverage, and body/paint workmanship warranty."),
+    ]),
   },
   contractor: {
     key: "contractor",
-    label: "Contractor / home services",
+    label: "General contractor / home services",
     settings: {
       persona: "Warm, clear and efficient, like a seasoned dispatcher. Plain words, one question at a time.",
       greeting: (o) => greet(o),
-      escalationRules: "If it's an emergency (flooding, no heat in winter, sparking, a gas smell, anything unsafe), or the caller is upset or asks for a person, offer to transfer or take an urgent message. Suppliers and sub-trades get a message for the owner.",
+      escalationRules: "If it's an emergency (flooding, no heat in winter, sparking, a gas smell, anything unsafe), or the caller is upset or asks for a person, offer to transfer or take an urgent message. Suppliers, inspectors, and sub-trades get a message for the owner.",
       bookingTitle: "Estimate visit",
       bookingSlotMinutes: 60,
       bookingHours: "Mon-Fri 08:00-17:00",
@@ -108,19 +287,20 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
       checkinsOn: true,
       checkinThreshold: 3,
     },
-    knowledge: [
+    knowledge: dedupeStarters([
       ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("general_contractor"),
       ...COMMON_FILL_INS,
       fillIn("SERVICE", "Services offered", "The work done, and jobs turned down."),
       fillIn("POLICY", "Estimates and emergencies", "Whether estimates are free; emergency or after-hours service and any extra charge."),
       fillIn("POLICY", "Licences, insurance and warranty", "Licensing, insurance and workmanship warranty, as the owner wants it described."),
-    ],
+    ]),
   },
   retail: {
     key: "retail",
     label: "Retail / storefront",
     settings: {
-      persona: "Friendly and upbeat, like a helpful person at the front counter. Short answers, one question at a time.",
+      persona: "Friendly and upbeat, like a helpful person at the front counter. Answer quick store questions directly without asking for contact info; one question at a time.",
       greeting: (o) => greet(o),
       escalationRules: "If a caller is upset, has a problem with an order, or asks for a person, offer to transfer or take a message. Deliveries and suppliers go to a message for the owner.",
       bookingTitle: "Appointment",
@@ -138,13 +318,45 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
       checkinsOn: true,
       checkinThreshold: 3,
     },
-    knowledge: [
+    knowledge: dedupeStarters([
       ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("retail_storefront"),
       ...COMMON_FILL_INS,
       fillIn("SERVICE", "What we sell and do", "Main products and services, and what's booked versus walk-in."),
       fillIn("POLICY", "Returns and exchanges", "The return and exchange policy, word for word."),
       fillIn("FAQ", "Stock, special orders and delivery", "How to check stock, special orders, delivery or pickup."),
-    ],
+    ]),
+  },
+  salon: {
+    key: "salon",
+    label: "Hair salon, barber & spa",
+    settings: {
+      persona: "Warm, welcoming and upbeat, like a polished front-desk coordinator at a busy studio. Answer quick questions right away; one question at a time.",
+      greeting: (o) => greet(o),
+      escalationRules: "If a guest has an allergy/reaction question, is upset about a service, or asks for a person, offer to transfer or take an urgent message. Product reps and deliveries go to a message for the manager.",
+      bookingTitle: "Salon appointment",
+      bookingSlotMinutes: 45,
+      bookingHours: "Tue-Sat 09:30-18:00",
+      bookingMinNoticeHours: 2,
+      bookingDaysAhead: 30,
+      bookingQuestions: "Which service would you like to book?\nDo you prefer a specific stylist or barber, or first available?",
+      followUpOn: "bookings",
+      followUpChannel: "sms",
+      leadAlertOn: "messages",
+      rescueTextsOn: true,
+      smsAgentOn: true,
+      remindersOn: true,
+      checkinsOn: true,
+      checkinThreshold: 3,
+    },
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("salon_appointments"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Services and appointment durations", "Cuts, fades, roots, highlights, balayage, nails, brows/lashes, spa services, and how long each takes."),
+      fillIn("FAQ", "Stylists, walk-ins and parking", "Stylist roster, levels, walk-in rules, consultation requirements for colour changes, and parking."),
+      fillIn("POLICY", "Cancellation, deposits and late arrivals", "Notice needed to move an appointment, deposits on long colour sessions, and late-arrival window."),
+    ]),
   },
   professional: {
     key: "professional",
@@ -168,15 +380,16 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
       checkinsOn: true,
       checkinThreshold: 3,
     },
-    knowledge: [
+    knowledge: dedupeStarters([
       ...PLATFORM_FACTS,
       { category: "POLICY", title: "Rates, approvals and advice", content: "The receptionist never quotes rates, approvals, eligibility or fees, and never gives financial, legal or tax advice. Those questions are for the broker or advisor, so offer to book a call or take a message.", active: true },
       { category: "POLICY", title: "Personal and financial information", content: "We never take a SIN, account numbers, income or ID documents, or passwords over the phone or by text. The team collects anything like that directly and securely.", active: true },
+      ...layer1KnowledgeFor("professional"),
       ...COMMON_FILL_INS.filter((k) => k.category !== "PRICING"),
       fillIn("SERVICE", "Services offered", "What the practice helps with (purchases, renewals, refinances, policies, returns...), and what it doesn't do."),
       fillIn("FAQ", "How a first meeting works", "How long the first call or meeting is, what it covers, whether there's any cost, and what to have ready."),
       fillIn("POLICY", "Partner and urgent calls", "Which lenders, underwriters, realtors or lawyers should be put straight through, and what counts as urgent (a closing date, a subject removal)."),
-    ],
+    ]),
   },
   general: {
     key: "general",
@@ -200,7 +413,12 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
       checkinsOn: true,
       checkinThreshold: 3,
     },
-    knowledge: [...PLATFORM_FACTS, ...COMMON_FILL_INS, fillIn("SERVICE", "Services offered", "The main services, and what isn't offered.")],
+    knowledge: dedupeStarters([
+      ...PLATFORM_FACTS,
+      ...layer1KnowledgeFor("general"),
+      ...COMMON_FILL_INS,
+      fillIn("SERVICE", "Services offered", "The main services, and what isn't offered."),
+    ]),
   },
   followup: {
     key: "followup",
@@ -230,11 +448,25 @@ export const AGENT_TEMPLATES: Record<TemplateKey, AgentTemplate> = {
 
 export const TEMPLATE_KEYS = Object.keys(AGENT_TEMPLATES) as TemplateKey[];
 
+const SPECIALTY_TO_TEMPLATE: Record<SpecialtyKey, Exclude<TemplateKey, "followup">> = {
+  electrical: "electrical",
+  plumbing: "plumbing",
+  hvac: "hvac",
+  roofing: "roofing",
+  general_contractor: "contractor",
+  auto_repair: "auto_repair",
+  tire_and_body: "tire_and_body",
+  retail_storefront: "retail",
+  salon_appointments: "salon",
+  professional: "professional",
+  general: "general",
+};
+
 /** The template for a business from its CRM industry (follow-up agents use their own). */
 export function templateFor(industry: string | null | undefined, agentType = "inbound"): AgentTemplate {
   if (agentType === "followup") return AGENT_TEMPLATES.followup;
-  const trade = tradeFor(industry);
-  return AGENT_TEMPLATES[trade === "mechanics" ? "auto_repair" : trade === "contractors" ? "contractor" : trade === "retail" ? "retail" : trade === "professionals" ? "professional" : "general"];
+  const specialty = specialtyFor(industry);
+  return AGENT_TEMPLATES[SPECIALTY_TO_TEMPLATE[specialty] ?? (tradeFor(industry) === "professionals" ? "professional" : "general")];
 }
 
 /** Settings for a new agent; Canadian businesses get BC statutory holidays switched on. */

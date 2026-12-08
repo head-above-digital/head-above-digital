@@ -15,9 +15,16 @@ describe("agent templates", () => {
   });
 
   it("picks the template from the business's industry", () => {
+    expect(TEMPLATE_KEYS).toHaveLength(12);
+    expect(templateFor("Electrical contractor").key).toBe("electrical");
+    expect(templateFor("Plumbing").key).toBe("plumbing");
+    expect(templateFor("HVAC & heating").key).toBe("hvac");
+    expect(templateFor("Roofing").key).toBe("roofing");
+    expect(templateFor("Home renovation contractor").key).toBe("contractor");
     expect(templateFor("Auto Repair").key).toBe("auto_repair");
-    expect(templateFor("Plumbing").key).toBe("contractor");
-    expect(templateFor("Hair salon").key).toBe("retail");
+    expect(templateFor("Tire & collision shop").key).toBe("tire_and_body");
+    expect(templateFor("Boutique retail store").key).toBe("retail");
+    expect(templateFor("Hair salon").key).toBe("salon");
     expect(templateFor("Accounting").key).toBe("professional");
     expect(templateFor("Dog grooming").key).toBe("general");
     expect(templateFor("Auto Repair", "followup").key).toBe("followup");

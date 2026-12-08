@@ -10,6 +10,8 @@
 
 import { z } from "zod";
 import { looksLikeInstructions } from "./safety-rules";
+import { layer1KnowledgeFor, specialtyFor } from "./trade-playbooks";
+import { templateFor } from "./agent-templates";
 
 export const DEMO_RESEARCH_TAG = "demo-research";
 export const ASSUMED_TAG = "assumed";
@@ -106,6 +108,11 @@ export function profileToKnowledge(p: DemoProfile): KbEntry[] {
     if ((a.category === "HOURS" || a.category === "LOCATION") && titles.has(a.category)) continue;
     add(a.category, a.title, a.content, true);
   }
+  // Layer-1 trade playbook essentials (descriptive FAQ/POLICY facts only, tagged for re-run replacement).
+  for (const l1 of layer1KnowledgeFor(specialtyFor(b.trade))) {
+    if (looksLikeInstructions(`${l1.title}\n${l1.content}`)) continue;
+    out.push({ category: l1.category, title: l1.title, content: clean(l1.content), tags: `${DEMO_RESEARCH_TAG},layer1-playbook`, isActive: true });
+  }
   return dedupe(out);
 }
 
@@ -120,13 +127,14 @@ function dedupe(items: KbEntry[]): KbEntry[] {
 }
 
 /** Agent settings from the profile (only what research can fairly set). */
-export function profileToSettings(p: DemoProfile, o: { agentName: string }): { greeting: string; persona?: string; businessHours?: string; bookingUrl?: string } {
-  const out: { greeting: string; persona?: string; businessHours?: string; bookingUrl?: string } = {
+export function profileToSettings(p: DemoProfile, o: { agentName: string }): { greeting: string; persona?: string; businessHours?: string; bookingUrl?: string; escalationRules?: string } {
+  const out: { greeting: string; persona?: string; businessHours?: string; bookingUrl?: string; escalationRules?: string } = {
     greeting: `Thanks for calling ${p.business.name}, this is ${o.agentName}. How can I help you today?`,
   };
   if (has(p.tone) && !looksLikeInstructions(p.tone!)) out.persona = `Warm, concise and professional; matches the business's own tone: ${clean(p.tone)}.`;
   if (has(p.hours)) out.businessHours = clean(p.hours);
   if (has(p.bookingUrl) && /^https:\/\//i.test(clean(p.bookingUrl))) out.bookingUrl = clean(p.bookingUrl);
+  if (has(p.business.trade)) out.escalationRules = templateFor(p.business.trade).settings.escalationRules;
   return out;
 }
 

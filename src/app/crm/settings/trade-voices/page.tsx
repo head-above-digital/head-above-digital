@@ -6,7 +6,8 @@ import { allTradeVoiceSpecs, tradeVoiceLabel, VOICE_STYLE_LABELS } from "@/lib/t
 import { bulkJob, pendingPreviews, savedTradeVoices } from "@/lib/trade-voices";
 import { SPECIALTY_LABELS } from "@/lib/trade-playbooks";
 import { formatDate } from "@/lib/utils";
-import { createAllTradeVoices, designTradeVoice, keepTradeVoice, setTradeVoiceId } from "./actions";
+import { buildSampleReceptionists, createAllTradeVoices, designTradeVoice, keepTradeVoice, setTradeVoiceId } from "./actions";
+import { sampleJob, sampleStatuses } from "@/lib/sample-receptionists";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -14,7 +15,8 @@ export const maxDuration = 300;
 export default async function TradeVoicesPage({ searchParams }: { searchParams: Promise<{ notice?: string; error?: string }> }) {
   await requireAdmin();
   const specs = allTradeVoiceSpecs();
-  const [saved, job, pending] = await Promise.all([savedTradeVoices(), bulkJob(), Promise.all(specs.map((s) => pendingPreviews(s.key)))]);
+  const [saved, job, pending, samples, sJob] = await Promise.all([savedTradeVoices(), bulkJob(), Promise.all(specs.map((s) => pendingPreviews(s.key))), sampleStatuses(), sampleJob()]);
+  const samplesLeft = samples.filter((x) => !x.agentId).length;
   const missing = specs.filter((s) => !saved[s.key]).length;
 
   return (
@@ -40,6 +42,38 @@ export default async function TradeVoicesPage({ searchParams }: { searchParams: 
             {job.running ? "Creating now" : `Last run ${formatDate(new Date(job.finishedAt ?? job.startedAt))}`}: {job.done.length} created{job.failed.length ? `, ${job.failed.length} failed (${job.failed.slice(0, 3).map((f) => `${f.key}: ${f.error}`).join("; ")})` : ""}.
           </p>
         ) : null}
+      </div>
+
+      <div id="samples" className="card space-y-3 text-sm">
+        <h2>Sample receptionists</h2>
+        <p className="text-slate-600">One ready-to-call agent per trade and size, each for a made-up local company with its own hours, service area, pricing approach and team facts, built from the trade&apos;s template and knowledge and using that trade voice. Use them for demos (&quot;here&apos;s how it sounds for a plumber your size&quot;) or as a starting point. Each is a CRM account tagged <code>sample</code> at the Demo stage, so they never expire; call them through the demo line with the extension below.</p>
+        {samplesLeft ? (
+          <form action={buildSampleReceptionists} className="flex flex-wrap items-center gap-3">
+            <button className="btn" disabled={Boolean(sJob?.running)}>{sJob?.running ? "Building…" : `Build the ${samplesLeft} sample receptionists`}</button>
+            <span className="text-xs text-slate-500">Creates any missing trade voice first (first preview kept). Uses ElevenLabs credits.</span>
+          </form>
+        ) : null}
+        {sJob ? (
+          <p className="text-xs text-slate-500">
+            {sJob.running ? "Building now" : `Last run ${formatDate(new Date(sJob.finishedAt ?? sJob.startedAt))}`}: {sJob.done.length} built{sJob.failed.length ? `, ${sJob.failed.length} failed (${sJob.failed.slice(0, 3).map((f) => `${f.key}: ${f.error}`).join("; ")})` : ""}.
+          </p>
+        ) : null}
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-slate-500"><th className="py-1 pr-2">Trade · size</th><th className="pr-2">Company</th><th className="pr-2">Receptionist</th><th className="pr-2">Ext.</th><th>Status</th></tr></thead>
+            <tbody>
+              {samples.map((x) => (
+                <tr key={x.sample.key} className="border-t border-slate-100">
+                  <td className="py-1 pr-2">{SPECIALTY_LABELS[x.sample.specialty]} · {VOICE_STYLE_LABELS[x.sample.style]}</td>
+                  <td className="pr-2">{x.accountId ? <Link href={`/crm/accounts/${x.accountId}`} className="underline">{x.sample.company}</Link> : x.sample.company} <span className="text-slate-400">({x.sample.employees} people)</span></td>
+                  <td className="pr-2">{x.receptionistId ? <Link href={`/crm/receptionists/${x.receptionistId}`} className="underline">{x.sample.receptionist}</Link> : x.sample.receptionist}</td>
+                  <td className="pr-2">{x.extension ?? "—"}</td>
+                  <td>{x.agentId ? <span className="text-emerald-700">Live</span> : x.receptionistId ? <span className="text-amber-700">Not synced</span> : <span className="text-slate-400">Not built</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {specs.map((s, i) => {

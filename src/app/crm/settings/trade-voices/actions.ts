@@ -66,3 +66,10 @@ export async function createAllTradeVoices() {
   const r = await startBulkCreate();
   back(r.started ? { notice: `Creating ${r.missing} voices in the background (about 10–20 seconds each). Refresh to see progress.` } : { notice: r.missing ? "Already creating voices: refresh to see progress" : "Every trade already has a voice" });
 }
+
+export async function buildSampleReceptionists() {
+  await requireAdmin();
+  const { startSampleBuild } = await import("@/lib/sample-receptionists");
+  const r = await startSampleBuild();
+  back(r.started ? { notice: `Building ${r.todo} sample receptionists in the background (voice, agent and knowledge, about 30 seconds each). Refresh to see progress; press again if some are left after 5 minutes.` } : { notice: r.todo ? "Already building: refresh to see progress" : "Every sample receptionist is already live" }, "samples");
+}

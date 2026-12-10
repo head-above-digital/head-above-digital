@@ -124,6 +124,14 @@ export async function setTradeVoice(key: string, voiceId: string | null) {
   await setSetting(SAVED_KEY, JSON.stringify(all));
 }
 
+/** The saved voice for a trade and size, designing one (first preview kept) if there isn't one yet. */
+export async function ensureTradeVoice(key: string): Promise<string> {
+  const saved = await savedTradeVoices();
+  if (saved[key]) return saved[key]!.voiceId;
+  const p = await designPreviews(key);
+  return (await keepPreview(key, p.previews[0]!.generatedVoiceId, p.previews.slice(1).map((x) => x.generatedVoiceId))).voiceId;
+}
+
 export async function bulkJob(): Promise<BulkJob | null> {
   try {
     return JSON.parse((await getSetting(JOB_KEY)) ?? "null") as BulkJob | null;

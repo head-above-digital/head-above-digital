@@ -126,6 +126,9 @@ describe("Spoken response rules and trade prompt injection", () => {
     const plumbPrompt = buildReceptionistPrompt({
       ...baseReceptionist,
       account: { industry: "Plumbing" },
+      lifecycle: "production",
+      businessNumber: "+16045550100",
+      photoTextsOn: true,
       smsAgentOn: true,
       knowledge: [{ id: "h1", category: "HOURS", title: "Hours", content: "Mon-Fri 8am-5pm" }],
     });
@@ -155,6 +158,9 @@ describe("Spoken response rules and trade prompt injection", () => {
       ...baseReceptionist,
       bookingAddsToCrm: true,
       account: { industry: "Plumbing" },
+      lifecycle: "production",
+      businessNumber: "+16045550100",
+      photoTextsOn: true,
       smsAgentOn: true,
       knowledge: [{ id: "h1", category: "HOURS", title: "Hours", content: "Mon-Fri 9-5" }],
     });

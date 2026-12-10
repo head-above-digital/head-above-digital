@@ -36,7 +36,7 @@ import { followupOpening } from "@/lib/followup-rules";
 import { applyTemplateAction, createKbReviewLink, revokeKbReviewLink, resetCallGuard, saveCallGuard, draftKbFromWebsite, getBusinessLine, previewOpenings, promoteDemo, removeBusinessLine, reviveDemoAction, saveRingSettings, rotateRagToken, runTestsNow, syncToElevenLabs, updateBooking, updateReceptionist } from "../../actions";
 import { demoExpiry } from "@/lib/agent-lifecycle";
 import { VoiceOptions } from "@/components/VoicePicker";
-import { curatedVoices } from "@/lib/voices";
+import { voicesForAccount } from "@/lib/voices";
 import { AGENT_TEMPLATES, TEMPLATE_KEYS, templateFor } from "@/lib/agent-templates";
 import { BookingsList, CustomerTextSettings, OpenQuestions } from "@/components/CustomerCare";
 import { bookingLink, textsCustomers } from "@/lib/customer-texts";
@@ -79,7 +79,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
   const promotedFrom = r.promotedFromId ? await db.receptionist.findUnique({ where: { id: r.promotedFromId }, select: { id: true, name: true } }) : null;
   const canPromote = isAdmin && r.lifecycle !== "production" && r.agentType === "inbound" && !promotedTo;
   const customerCare = textsCustomers(r);
-  const voiceList = await curatedVoices();
+  const voiceList = await voicesForAccount(r.account);
   const [careLink, openQs, recentBookings] = customerCare
     ? await Promise.all([
         bookingLink(r).catch(() => null),

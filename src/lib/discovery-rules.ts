@@ -3,7 +3,8 @@
 // get the set for their type of business. Answers go into the prospect's demo agent.
 
 import { looksLikeInstructions } from "./safety-rules";
-import { specialtyFor, type SpecialtyKey } from "./trade-playbooks";
+import { type SpecialtyKey } from "./trade-playbooks";
+import { personalizationPlan, type ResearchSignals } from "./personalization-rules";
 
 export const MAX_DISCOVERY_QUESTIONS = 5;
 
@@ -126,8 +127,11 @@ export function cleanQuestions(raw: unknown): string[] {
   return out;
 }
 
-/** The questions for one caller: their account's researched questions, else their trade's set. */
-export function pickDiscoveryQuestions(account: { discoveryQuestions?: string | null; industry?: string | null } | null, businessType?: string | null): { source: "research" | "trade"; trade: DiscoveryTrade; questions: string[] } {
+/**
+ * The questions for one caller: their account's researched questions, else the personalization
+ * plan for their trade and team size (plus what research found, when given).
+ */
+export function pickDiscoveryQuestions(account: { discoveryQuestions?: string | null; industry?: string | null; employees?: number | null } | null, businessType?: string | null, research?: ResearchSignals | null): { source: "research" | "trade"; trade: DiscoveryTrade; questions: string[] } {
   let researched: string[] = [];
   try {
     researched = cleanQuestions(JSON.parse(account?.discoveryQuestions || "[]"));
@@ -136,8 +140,8 @@ export function pickDiscoveryQuestions(account: { discoveryQuestions?: string | 
   }
   const trade = tradeFor(account?.industry || businessType);
   if (researched.length) return { source: "research", trade, questions: researched };
-  const specialty = specialtyFor(account?.industry || businessType);
-  return { source: "trade", trade, questions: SPECIALTY_QUESTIONS[specialty].slice(0, MAX_DISCOVERY_QUESTIONS) };
+  const plan = personalizationPlan({ industry: account?.industry || businessType, employees: account?.employees, research });
+  return { source: "trade", trade, questions: plan.phone.slice(0, MAX_DISCOVERY_QUESTIONS) };
 }
 
 export type QA = { question: string; answer: string };

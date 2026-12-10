@@ -61,7 +61,7 @@ export const ResearchSummarySchema = z.object({
     linkedin: z.string().nullable(),
   })),
   suggestedOpener: z.string().describe("One-sentence personalised opener for outreach"),
-  kbQuestions: z.array(z.string()).describe("Up to 5 short questions to ask this business's owner on a phone call, to build their AI receptionist's knowledge base: things their callers would ask that the report doesn't answer (services they do or don't do, service area, how bookings work, pricing on the phone, warranties, emergencies, who handles supplier calls). Specific to this business and its trade, one plain spoken sentence each, no names or contact details."),
+  kbQuestions: z.array(z.string()).describe("Up to 5 short questions to ask this business's owner on a phone call, to build their AI receptionist's knowledge base: things their callers would ask that the report doesn't answer (services they do or don't do, service area, how bookings work, pricing on the phone, warranties, emergencies, who handles supplier calls). Specific to this business, its trade and its size (a one-person shop: which calls should interrupt the owner on a job; a larger team: who handles which calls), and confirm anything the report found that a receptionist must handle (emergency service, financing, online booking, paid lead ads, several locations). One plain spoken sentence each, no names or contact details."),
 });
 export type ResearchSummary = z.infer<typeof ResearchSummarySchema>;
 

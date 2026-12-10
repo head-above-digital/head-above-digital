@@ -46,13 +46,13 @@ export function specialtyFor(industry: string | null | undefined): SpecialtyKey 
   if (/mortgage|broker|insurance|realt|real estate|accountant|accounting|bookkeep|\btax\b|\bcpa\b|financial|advis[oe]r|wealth|planner|notary|lawyer|law firm|legal|paralegal|immigration consult|appraiser|professional services/.test(s)) {
     return "professional";
   }
-  if (/\btires?\b|\btyres?\b|wheel|alignment|collision|body shop|auto body|autobody|dent|paintless|glass|windshield/.test(s)) {
+  if (/\btires?\b|\btyres?\b|wheel|alignment|collision|body shop|auto body|autobody|\bdents?\b|dent repair|paintless|auto glass|windshield/.test(s)) {
     return "tire_and_body";
   }
   if (/\bauto\b|automotive|mechanic|\bcar |\bcars\b|vehicle|brake|transmission|oil change|garage|muffler|exhaust|diesel/.test(s)) {
     return "auto_repair";
   }
-  if (/electric|panel|breaker|wiring|ev charger|generator|lighting/.test(s)) {
+  if (/electric|electrician|\bpanels? upgrade|breaker|wiring|ev charger|generator|lighting/.test(s)) {
     return "electrical";
   }
   if (/plumb|drain|sewer|water heater|hot water tank|pipe|septic|gas ?fitt/.test(s)) {
@@ -356,3 +356,18 @@ const SPECIALTY_PROMPT_RULES: Record<SpecialtyKey, string> = {
 export function specialtyPromptRules(specialty: SpecialtyKey): string {
   return SPECIALTY_PROMPT_RULES[specialty];
 }
+
+/** Plain names for the specialties (CRM labels). */
+export const SPECIALTY_LABELS: Record<SpecialtyKey, string> = {
+  electrical: "Electrical",
+  plumbing: "Plumbing & drains",
+  hvac: "Heating & cooling",
+  roofing: "Roofing & exteriors",
+  general_contractor: "Contracting & home services",
+  auto_repair: "Auto repair",
+  tire_and_body: "Tires, glass & collision",
+  retail_storefront: "Retail store",
+  salon_appointments: "Salon, barber & spa",
+  professional: "Professional services",
+  general: "General business",
+};

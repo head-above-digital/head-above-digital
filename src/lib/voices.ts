@@ -83,3 +83,15 @@ async function addLibraryVoice(key: string, id: string, label: string): Promise<
 export async function isCurated(voiceId: string): Promise<boolean> {
   return (await curatedVoices()).some((v) => v.id === voiceId);
 }
+
+/**
+ * The voices to offer for one business: its trade voice first (CRM → Settings → Trade voices),
+ * labelled as suggested, then the curated list.
+ */
+export async function voicesForAccount(account: { industry?: string | null; employees?: number | null }): Promise<CuratedVoice[]> {
+  const [list, { suggestedVoice }, { tradeVoiceLabel }] = await Promise.all([curatedVoices(), import("./trade-voices"), import("./trade-voices-rules")]);
+  const s = await suggestedVoice(account).catch(() => null);
+  if (!s) return list;
+  const suggested: CuratedVoice = { id: s.voice.voiceId, label: `Suggested: ${tradeVoiceLabel(s.spec)}`, name: s.spec.name, previewUrl: s.voice.previewUrl };
+  return [suggested, ...list.filter((v) => v.id !== suggested.id)];
+}

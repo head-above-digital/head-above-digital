@@ -23,7 +23,7 @@ const RING: Record<string, string> = { always: "always", hours: "during your hou
 // choose their own notifications (lead texts, reports), and request any other change.
 import { CustomerTextSettings } from "@/components/CustomerCare";
 import { VoiceOptions } from "@/components/VoicePicker";
-import { curatedVoices } from "@/lib/voices";
+import { voicesForAccount } from "@/lib/voices";
 import { chooseVoice, saveMyMobile, saveMyTimezone, undoOwnerChange } from "@/app/customer-actions";
 import { TrustedNumbers } from "@/components/TrustedNumbers";
 import { CalendarAndBranding } from "@/components/CalendarAndBranding";
@@ -42,7 +42,7 @@ export default async function PortalSettings({ searchParams }: { searchParams: P
   const r = receptionist;
   const days = r ? hoursByDay(r.bookingHours) : {};
   const link = r ? await bookingLink(r).catch(() => null) : null;
-  const voices = await curatedVoices();
+  const voices = await voicesForAccount(account);
   const [portalUsers, ownerUpdates] = await Promise.all([
     db.user.findMany({ where: { accountId: account.id, disabled: false }, select: { id: true, phone: true } }),
     r ? db.ownerUpdate.findMany({ where: { receptionistId: r.id }, orderBy: { createdAt: "desc" }, take: 5 }) : [],

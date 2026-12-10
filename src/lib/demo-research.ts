@@ -98,10 +98,14 @@ async function buildAgent(accountId: string, o: Input, profile: DemoProfile): Pr
     receptionistId = receptionist.id;
   }
   const r = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId } });
-  const entries = profileToKnowledge(profile);
   const by = { email: "demo research", role: "system" };
+  let entries = profileToKnowledge(profile);
   await db.$transaction(async (tx) => {
-    // A re-run replaces what the last research added; the team's own entries stay.
+    // A re-run replaces what the last research added; the team's own entries stay. Trade
+    // playbook facts the template already added (same title) aren't added a second time.
+    const kept = await tx.knowledgeItem.findMany({ where: { receptionistId: r.id, NOT: { tags: { contains: DEMO_RESEARCH_TAG } } }, select: { title: true } });
+    const keptTitles = new Set(kept.map((k) => k.title.trim().toLowerCase()));
+    entries = entries.filter((e) => !keptTitles.has(e.title.trim().toLowerCase()));
     const old = await tx.knowledgeItem.findMany({ where: { receptionistId: r.id, tags: { contains: DEMO_RESEARCH_TAG } } });
     for (const item of old) {
       await tx.knowledgeItem.delete({ where: { id: item.id } });
@@ -113,7 +117,8 @@ async function buildAgent(accountId: string, o: Input, profile: DemoProfile): Pr
       await recordKbChange(tx, { receptionistId: r.id, itemId: item.id, action: "create", before: null, after: data, by });
     }
   });
-  await db.receptionist.update({ where: { id: r.id }, data: { ...profileToSettings(profile, { agentName: r.name }), businessName: profile.match === "confirmed" ? profile.business.name : r.businessName, syncStatus: "DIRTY" } });
+  const { escalationRules, ...settings } = profileToSettings(profile, { agentName: r.name });
+  await db.receptionist.update({ where: { id: r.id }, data: { ...settings, ...(escalationRules && !r.escalationRules?.trim() ? { escalationRules } : {}), businessName: profile.match === "confirmed" ? profile.business.name : r.businessName, syncStatus: "DIRTY" } });
   // Branded emails: logo, colour, sign-off and reply-to, from their website and the research
   // (only what's still blank, so nothing the client set is overwritten).
   {

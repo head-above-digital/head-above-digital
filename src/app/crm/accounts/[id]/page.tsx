@@ -8,6 +8,8 @@ import { coachThisCall } from "../../coach/actions";
 import { KbReviewSendForm } from "@/components/KbReviewSendForm";
 import { reviewPeopleFrom } from "@/lib/kb-review-rules";
 import { MAX_DISCOVERY_QUESTIONS, pickDiscoveryQuestions } from "@/lib/discovery-rules";
+import { personalizationPlan, researchText } from "@/lib/personalization-rules";
+import { SPECIALTY_LABELS } from "@/lib/trade-playbooks";
 import { builderAgent } from "@/lib/live-builder";
 import { AGENT_TEMPLATES, TEMPLATE_KEYS, templateFor } from "@/lib/agent-templates";
 import { notFound } from "next/navigation";
@@ -15,7 +17,7 @@ import { db } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
 import { canTouch, memberLabel, teamMembers } from "@/lib/team";
 import { ACTIVITY_TYPES, STAGES, STAGE_LABELS, isClientStage } from "@/lib/constants";
-import { contactName, formatDate, formatMoney, safeJson } from "@/lib/utils";
+import { contactName, formatDate, formatMoney, safeJson, splitTags } from "@/lib/utils";
 import { googleConnection } from "@/lib/google";
 import { Badge, Empty, Field, PageHeader, StageBadge, StatusBadge, Notice } from "@/components/ui";
 import { Flash } from "@/components/Flash";
@@ -126,7 +128,14 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const filter = TIMELINE_FILTERS.find((f) => f.key === (sp.tl ?? "")) ?? TIMELINE_FILTERS[0]!;
   const timeline = filter.types.length ? account.activities.filter((a) => filter.types.includes(a.type)) : account.activities;
   const notes = account.activities.filter((a) => a.type === "NOTE");
-  const discovery = pickDiscoveryQuestions(account);
+  // Personalization: what research found, the team size and the trade, as questions for the owner.
+  const lastResearch = account.research.filter((r) => r.status === "DONE" && (r.kind === "RESEARCH" || r.kind === "DEMO_RESEARCH"));
+  const researchSummary = safeJson<{ keyFacts?: string[]; painSignals?: string[] }>(lastResearch[0]?.resultJson, {});
+  const signals = lastResearch.length
+    ? { text: [researchText({ output: lastResearch[0]!.output, keyFacts: researchSummary.keyFacts, painSignals: researchSummary.painSignals }), ...lastResearch.slice(1, 3).map((r) => r.output.slice(0, 4000))].join("\n"), tags: splitTags(account.tags) }
+    : { tags: splitTags(account.tags) };
+  const discovery = pickDiscoveryQuestions(account, null, signals);
+  const plan = personalizationPlan({ industry: account.industry, employees: account.employees, research: signals });
   const builder = await builderAgent();
   const draft = { subject: draftRun?.subject, body: draftRun?.body };
   const researchPrompts = prompts.filter((p) => p.kind === "RESEARCH");
@@ -403,13 +412,23 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
                 <p className="mt-2 text-xs text-slate-600">Or open the same page yourself: {reviewAgents.map((r, i) => <span key={r.id}>{i ? " · " : ""}<a href={`/crm/receptionists/${r.id}/review`} target="_blank" rel="noreferrer">{r.name} ↗</a></span>)}</p>
               </details>
             ) : null}
-            {!isClient ? (
-              <div className="mb-3 rounded-lg border border-slate-200 p-3 text-sm">
-                <div className="font-medium">Personalization questions</div>
-                <p className="text-xs text-slate-500">{discovery.source === "research" ? "Written by research for this business." : `No research questions yet: callers get the ${discovery.trade === "general" ? "general" : discovery.trade} set.`} After booking a demo on your line, the receptionist asks these and adds the answers to this account&apos;s demo agent.</p>
-                <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-slate-700">{discovery.questions.map((q) => <li key={q}>{q}</li>)}</ol>
-              </div>
-            ) : null}
+            <details className="mb-3 rounded-lg border border-slate-200 p-3 text-sm" open={!isClient}>
+              <summary className="cursor-pointer font-medium">Personalization questions</summary>
+              <p className="mt-1 text-xs text-slate-500">
+                {SPECIALTY_LABELS[plan.specialty]} · {plan.bandLabel ?? "team size unknown (add Employees above)"}{lastResearch.length ? " · uses the latest research" : " · no research yet"}.
+                {!isClient ? <> On the phone after booking a demo, the receptionist asks the first {discovery.questions.length}{discovery.source === "research" ? " (written by research for this business)" : ""} and adds the answers to the demo agent.</> : <> Use these on the onboarding call; add the answers to the knowledge base.</>}
+              </p>
+              {!isClient ? <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs text-slate-700">{discovery.questions.map((q) => <li key={q}>{q}</li>)}</ol> : null}
+              {(["research", "size", "industry"] as const).map((src) => {
+                const list = plan.questions.filter((x) => x.source === src && !(!isClient && discovery.questions.includes(x.question)));
+                return list.length ? (
+                  <div key={src} className="mt-2">
+                    <div className="text-xs font-medium text-slate-600">{src === "research" ? "From research" : src === "size" ? `For a ${plan.bandLabel ? plan.bandLabel.toLowerCase() : "business this size"}` : `For ${SPECIALTY_LABELS[plan.specialty].toLowerCase()}`}</div>
+                    <ul className="mt-0.5 space-y-1 pl-1 text-xs text-slate-700">{list.map((x) => <li key={x.topic}>• {x.question} <span className="text-slate-400">({x.why})</span></li>)}</ul>
+                  </div>
+                ) : null;
+              })}
+            </details>
             {!isClient && mine && !account.receptionists.some((r) => r.demoExtension) ? (
               <form action={createDemoReceptionist.bind(null, account.id)} className="mb-3 space-y-2 rounded-lg bg-dawn-50 p-3">
                 <div className="text-sm font-medium">Demo receptionist</div>

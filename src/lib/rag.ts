@@ -7,7 +7,7 @@
 
 import { KB_CATEGORIES, KB_CATEGORY_LABELS, type KbCategory } from "./constants";
 import { sensitiveDataRule } from "./sensitive-data";
-import { knowledgePreamble, safetyRules } from "./safety-rules";
+import { knowledgePreamble, looksLikeInstructions, safetyRules } from "./safety-rules";
 import { spokenResponseRules } from "./response-rules";
 import { specialtyFor, specialtyPromptRules } from "./trade-playbooks";
 
@@ -46,6 +46,7 @@ export type ReceptionistProfile = {
   knowledge?: KbItem[];
   smsAgentOn?: boolean;
   photoTextsOn?: boolean;
+  businessNumber?: string | null;
   extraInstructions: string;
 };
 
@@ -180,7 +181,9 @@ export function compileLayer2OperationalSummary(items: KbItem[] | undefined, max
   if (!items?.length || maxChars <= 0) return "";
   const order = (cat: string) => LAYER2_PINNED_CATEGORIES.indexOf(cat as (typeof LAYER2_PINNED_CATEGORIES)[number]);
   const pinned = activeItems(items)
-    .filter((i) => order(i.category) >= 0 && !/^\s*TO FILL IN\b/i.test(i.content))
+    // Pinned into the system prompt itself (not a knowledge document with its "facts only"
+    // preamble), so anything that reads like instructions to the AI stays out.
+    .filter((i) => order(i.category) >= 0 && !/^\s*TO FILL IN\b/i.test(i.content) && !looksLikeInstructions(`${i.title}\n${i.content}`))
     .sort((a, b) => order(a.category) - order(b.category) || a.title.localeCompare(b.title));
   if (!pinned.length) return "";
   const lines: string[] = [];
@@ -205,7 +208,9 @@ export function compileLayer2OperationalSummary(items: KbItem[] | undefined, max
 
 /** Agent system prompt shared by ElevenLabs and the Claude test chat. */
 export function buildReceptionistPrompt(r: ReceptionistProfile): string {
-  const canReceivePhotos = !r.bookingAddsToCrm && (r.photoTextsOn ?? Boolean(r.smsAgentOn));
+  // Only a live client line with its own business number takes photo texts (a demo extension on the
+  // shared demo line can't: a photo texted there never reaches this business).
+  const canReceivePhotos = !r.bookingAddsToCrm && r.lifecycle === "production" && (r.agentType ?? "inbound") === "inbound" && Boolean(r.businessNumber) && Boolean(r.photoTextsOn);
   const specialtyBlock = r.bookingAddsToCrm
     ? ""
     : `\n${specialtyPromptRules(specialtyFor(r.industry ?? r.account?.industry))}\n`;

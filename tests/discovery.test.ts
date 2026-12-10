@@ -1,3 +1,4 @@
+import { personalizationPlan } from "@/lib/personalization-rules";
 import { describe, expect, it } from "vitest";
 import { answersToKnowledge, cleanQuestions, MAX_DISCOVERY_QUESTIONS, parseAnswers, pickDiscoveryQuestions, SPECIALTY_QUESTIONS, tradeFor } from "@/lib/discovery-rules";
 import { buildReceptionistPrompt } from "@/lib/rag";
@@ -19,11 +20,15 @@ describe("personalization questions", () => {
     expect(researched.questions).toEqual(["Do you service Subarus?", "Do you offer a shuttle in Langley?"]);
     const fallback = pickDiscoveryQuestions({ discoveryQuestions: "", industry: null }, "roofing");
     expect(fallback).toMatchObject({ source: "trade", trade: "contractors" });
-    expect(fallback.questions).toEqual(SPECIALTY_QUESTIONS.roofing);
-    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Electrical" }).questions).toEqual(SPECIALTY_QUESTIONS.electrical);
-    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Tire shop" }).questions).toEqual(SPECIALTY_QUESTIONS.tire_and_body);
-    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Hair salon" }).questions).toEqual(SPECIALTY_QUESTIONS.salon_appointments);
-    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Handyman" }).questions).toEqual(SPECIALTY_QUESTIONS.general_contractor);
+    expect(fallback.questions).toEqual(personalizationPlan({ industry: "roofing" }).phone);
+    expect(fallback.questions[0]).toMatch(/How many people work/);
+    expect(fallback.questions.slice(1)).toEqual(personalizationPlan({ industry: "roofing" }).questions.filter((x) => x.source === "industry").slice(0, 4).map((x) => x.question));
+    // Team size changes the questions: a solo electrician vs a 20-person company.
+    const solo = pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Electrical", employees: 1 }).questions;
+    const big = pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Electrical", employees: 20 }).questions;
+    expect(solo[0]).toMatch(/on a job and can't pick up/);
+    expect(big[0]).toMatch(/service, estimates, billing, warranty/);
+    expect(pickDiscoveryQuestions({ discoveryQuestions: "", industry: "Hair salon", employees: 2 }).questions.join(" ")).toMatch(/with a client/);
     expect(pickDiscoveryQuestions(null).questions).toHaveLength(MAX_DISCOVERY_QUESTIONS);
     expect(pickDiscoveryQuestions({ discoveryQuestions: "not json", industry: "retail" }).source).toBe("trade");
   });

@@ -76,8 +76,9 @@ export async function undoOwnerChange(receptionistId: string, returnTo: string) 
 export async function chooseVoice(receptionistId: string, returnTo: string, form: FormData) {
   await guard(receptionistId);
   const voiceId = str(form, "voiceId").trim();
-  const { isCurated } = await import("@/lib/voices");
-  if (!(await isCurated(voiceId))) done(returnTo, "Pick one of the voices listed", "error");
+  const { voicesForAccount } = await import("@/lib/voices");
+  const owner = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId }, select: { account: { select: { industry: true, employees: true } } } });
+  if (!voiceId || !(await voicesForAccount(owner.account)).some((v) => v.id === voiceId)) done(returnTo, "Pick one of the voices listed", "error");
   const r = await db.receptionist.update({ where: { id: receptionistId }, data: { voiceId } });
   if (r.elevenLabsAgentId) {
     const { syncReceptionist } = await import("@/lib/elevenlabs");

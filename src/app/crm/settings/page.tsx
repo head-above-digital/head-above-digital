@@ -331,6 +331,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
+      <div className="card mb-6 flex items-center justify-between gap-3 text-sm">
+        <div>
+          <h2>Trade voices</h2>
+          <p className="text-xs text-slate-500">A designed voice for each trade and business size, suggested automatically for new receptionists.</p>
+        </div>
+        <Link href="/crm/settings/trade-voices" className="btn-secondary">Trade voices</Link>
+      </div>
+
       <form action={saveCuratedVoicesAction} className="card mb-6 space-y-3 text-sm">
         <h2>Voices clients can choose</h2>
         <p className="text-xs text-slate-500">Up to {MAX_CURATED_VOICES} ElevenLabs voices (copy the ID from the voice&apos;s menu in ElevenLabs; it must be in your account under My Voices). Clients pick one under Your setup; your team picks on each agent&apos;s page.</p>

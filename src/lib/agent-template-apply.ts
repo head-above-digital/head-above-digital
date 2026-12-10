@@ -10,11 +10,20 @@ async function firstCuratedVoice(): Promise<string | null> {
   return (await curatedVoices().catch(() => []))[0]?.id ?? null;
 }
 
+async function tradeVoice(account: { industry: string | null; employees: number | null }) {
+  const { suggestedVoice } = await import("./trade-voices");
+  return suggestedVoice(account).catch(() => null);
+}
+
 /** A brand-new agent: the template's settings plus its starter knowledge (recorded in its history). */
 export async function applyTemplateToNew(receptionistId: string, key?: TemplateKey | null) {
-  const r = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId }, include: { account: { select: { industry: true, state: true } } } });
+  const r = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId }, include: { account: { select: { industry: true, state: true, employees: true } } } });
   const t = key ? AGENT_TEMPLATES[key] : templateFor(r.account.industry, r.agentType);
   const settings = templateSettings(t, { businessName: r.businessName, name: r.name, canadian: isCanadian({ state: r.account.state, timezone: r.timezone }) });
+  // The trade voice for this business's trade and size (CRM → Settings → Trade voices), with the
+  // personality line that matches it.
+  const trade = r.agentType === "followup" ? null : await tradeVoice(r.account);
+  if (trade && settings.persona) settings.persona = `${settings.persona} ${trade.spec.tone}`;
   await db.receptionist.update({
     where: { id: r.id },
     data: {
@@ -24,7 +33,7 @@ export async function applyTemplateToNew(receptionistId: string, key?: TemplateK
       ...(r.lifecycle === "demo" ? { bookingTitle: r.bookingTitle } : {}),
       // No voice chosen yet: the first voice on the curated list (Settings), so a new agent sounds
       // right on its first call instead of using the account's default voice.
-      ...(!r.voiceId ? { voiceId: await firstCuratedVoice() } : {}),
+      ...(!r.voiceId ? { voiceId: trade?.voice.voiceId ?? (await firstCuratedVoice()) } : {}),
     },
   });
   await addStarters(r.id, t.key, []);

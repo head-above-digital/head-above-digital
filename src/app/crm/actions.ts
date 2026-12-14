@@ -1374,6 +1374,7 @@ export async function applyTemplateAction(receptionistId: string, form: FormData
   if (!(TEMPLATE_KEYS as string[]).includes(key)) back(`/crm/receptionists/${receptionistId}`, { error: "Pick a template" });
   const { applyTemplateToExisting } = await import("@/lib/agent-template-apply");
   const res = await applyTemplateToExisting(receptionistId, key as (typeof TEMPLATE_KEYS)[number], session.email);
+  if (res.house) back(`/crm/receptionists/${receptionistId}`, { error: "Client templates don't apply to the Head Above receptionist: use CRM → Head Above receptionist → Knowledge → Rebuild instead." });
   back(`/crm/receptionists/${receptionistId}`, { notice: res.settings || res.knowledge ? `Template applied: ${res.settings} setting${res.settings === 1 ? "" : "s"} filled in and ${res.knowledge} starter knowledge entr${res.knowledge === 1 ? "y" : "ies"} added (entries marked TO FILL IN stay off until written). Sync to push it live.` : "Nothing to fill in: this agent already has everything the template sets." });
 }
 

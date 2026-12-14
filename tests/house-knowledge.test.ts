@@ -21,3 +21,19 @@ describe("company receptionist knowledge", () => {
     }
   });
 });
+
+describe("client-template leftovers on the company line", () => {
+  it("spots blanks and untouched starters, keeps edited copies and house entries", async () => {
+    const { isClientStarter, isTemplateBookingQuestions, HOUSE_KB_TAG } = await import("@/lib/house-knowledge-rules");
+    const { AGENT_TEMPLATES } = await import("@/lib/agent-templates");
+    const starter = AGENT_TEMPLATES.general.knowledge.find((k) => !k.content.startsWith("TO FILL IN"))!;
+    expect(isClientStarter({ title: "Address and service area", content: "TO FILL IN: Street address", tags: "" })).toBe("blank");
+    expect(isClientStarter({ title: starter.title, content: starter.content, tags: "" })).toBe("starter");
+    expect(isClientStarter({ title: "Business hours", content: "Mon-Fri 9-5 (answered)", tags: "template" })).toBeNull();
+    expect(isClientStarter({ title: starter.title, content: "Rewritten for Head Above", tags: "" })).toBeNull();
+    expect(isClientStarter({ title: "Pricing", content: "TO FILL IN: x", tags: HOUSE_KB_TAG })).toBeNull();
+    expect(isTemplateBookingQuestions("What's the job, roughly?\nWhat's the address of the property?")).toBe(true);
+    expect(isTemplateBookingQuestions("How many trucks do you run?")).toBe(false);
+    expect(isTemplateBookingQuestions("")).toBe(false);
+  });
+});

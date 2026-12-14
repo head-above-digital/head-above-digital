@@ -119,7 +119,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-2">
           {customerCare ? <CustomerTextSettings r={r} returnTo={returnTo} bookingLink={careLink} /> : null}
-          {r.agentType === "inbound" || r.agentType === "followup" ? (
+          {(r.agentType === "inbound" && !r.bookingAddsToCrm) || r.agentType === "followup" ? (
             <form action={applyTemplateAction.bind(null, r.id)} className="card space-y-2 text-sm">
               <h2>Template</h2>
               <p className="text-xs text-slate-500">Fills in blank settings and adds missing starter knowledge (payment, recording and emergency policies, plus TO FILL IN entries). It never overwrites what&apos;s already set. Safety rules are always built in.</p>

@@ -36,18 +36,20 @@ export async function applyTemplateToNew(receptionistId: string, key?: TemplateK
       ...(!r.voiceId ? { voiceId: trade?.voice.voiceId ?? (await firstCuratedVoice()) } : {}),
     },
   });
-  await addStarters(r.id, t.key, []);
+  // The company's own line answers prospects, not a trade's customers: no client starter knowledge.
+  if (!r.bookingAddsToCrm) await addStarters(r.id, t.key, []);
   return t;
 }
 
 /** An existing agent: fill only blank or factory-default settings, and add missing starters. */
 export async function applyTemplateToExisting(receptionistId: string, key: TemplateKey, by: string | null) {
   const r = await db.receptionist.findUniqueOrThrow({ where: { id: receptionistId }, include: { knowledge: { select: { title: true } } } });
+  if (r.bookingAddsToCrm && r.agentType === "inbound") return { settings: 0, knowledge: 0, house: true };
   const t = AGENT_TEMPLATES[key];
   const gaps = templateGaps(r as unknown as Record<string, unknown>, t, { businessName: r.businessName, name: r.name });
   if (Object.keys(gaps).length) await db.receptionist.update({ where: { id: r.id }, data: { ...gaps, ...(r.syncStatus === "SYNCED" ? { syncStatus: "DIRTY" } : {}) } });
   const added = await addStarters(r.id, key, r.knowledge.map((k) => k.title), by);
-  return { settings: Object.keys(gaps).length, knowledge: added };
+  return { settings: Object.keys(gaps).length, knowledge: added, house: false };
 }
 
 async function addStarters(receptionistId: string, key: TemplateKey, existing: string[], by: string | null = null) {

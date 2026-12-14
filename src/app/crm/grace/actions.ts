@@ -57,7 +57,7 @@ export async function rebuildKnowledge(form: FormData) {
   try {
     const { rebuildHouseKnowledge } = await import("@/lib/house-knowledge");
     const r = await rebuildHouseKnowledge({ by: session.email, switchOffOthers: form.get("switchOffOthers") === "on" });
-    notice = `Rebuilt from the website: ${r.added} added, ${r.updated} updated, ${r.unchanged} already up to date${r.switchedOff ? `, ${r.switchedOff} other entries switched off` : ""}${r.followup ? `; the follow-up agent got the same ${r.followup} entries` : ""}. Syncing to ElevenLabs now. Undo any change under History on the knowledge page.`;
+    notice = `Rebuilt from the website: ${r.added} added, ${r.updated} updated, ${r.unchanged} already up to date${r.switchedOff ? `, ${r.switchedOff} other entries switched off` : ""}${r.templateRemoved || r.templateSwitchedOff ? `; removed ${r.templateRemoved} blank client-template question${r.templateRemoved === 1 ? "" : "s"} and switched off ${r.templateSwitchedOff} client-template entr${r.templateSwitchedOff === 1 ? "y" : "ies"}` : ""}${r.bookingQuestionsCleared ? "; cleared the trade booking questions (your playbook's questions are used instead)" : ""}${r.followup ? `; the follow-up agent got the same ${r.followup} entries` : ""}. Syncing to ElevenLabs now. Undo any change under History on the knowledge page.`;
   } catch (e) {
     unstable_rethrow(e);
     back("knowledge", { error: msg(e) });

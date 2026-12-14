@@ -5,14 +5,14 @@ import { companyName } from "./brand";
 import { recordKbChange } from "./kb-history";
 import { houseFollowupAgent, houseReceptionist } from "./house-line";
 import { housePlaybook } from "./house-playbook";
-import { houseKnowledge, HOUSE_KB_TAG } from "./house-knowledge-rules";
+import { houseKnowledge, HOUSE_KB_TAG, isClientStarter, isTemplateBookingQuestions } from "./house-knowledge-rules";
 
 // Rebuilding the company receptionist's knowledge from the website (entries in
 // house-knowledge-rules.ts). Entries are matched by title: changed ones are updated, missing ones
 // added, and every change is in the knowledge history (undo any of it). Optionally switches off
 // the entries the rebuild didn't write. The follow-up agent gets the same website entries.
 
-export type RebuildResult = { added: number; updated: number; unchanged: number; switchedOff: number; followup: number };
+export type RebuildResult = { added: number; updated: number; unchanged: number; switchedOff: number; followup: number; templateRemoved: number; templateSwitchedOff: number; bookingQuestionsCleared: boolean };
 
 const withTag = (tags: string) => (tags.split(",").map((t) => t.trim()).includes(HOUSE_KB_TAG) ? tags : [tags, HOUSE_KB_TAG].filter(Boolean).join(","));
 
@@ -22,7 +22,7 @@ export async function rebuildHouseKnowledge(o: { by: string; switchOffOthers: bo
   const [company, playbook] = await Promise.all([companyName(), housePlaybook()]);
   const entries = houseKnowledge({ company, receptionist: house.name, supportHours: playbook.supportHours });
   const by = { email: o.by, role: "ADMIN" };
-  const res: RebuildResult = { added: 0, updated: 0, unchanged: 0, switchedOff: 0, followup: 0 };
+  const res: RebuildResult = { added: 0, updated: 0, unchanged: 0, switchedOff: 0, followup: 0, templateRemoved: 0, templateSwitchedOff: 0, bookingQuestionsCleared: false };
   const written = new Set<string>();
 
   await db.$transaction(async (tx) => {
@@ -48,8 +48,30 @@ export async function rebuildHouseKnowledge(o: { by: string; switchOffOthers: bo
         res.added++;
       }
     }
+    // Client-template leftovers (questions for a trade answering its own customers): blank
+    // TO FILL IN entries are deleted and untouched starters switched off. All undoable in History.
+    const cleared = new Set<string>();
+    for (const item of items.filter((i) => !written.has(i.id))) {
+      const kind = isClientStarter(item);
+      if (kind === "blank") {
+        await tx.knowledgeItem.delete({ where: { id: item.id } });
+        await recordKbChange(tx, { receptionistId: house.id, itemId: item.id, action: "delete", before: item, after: null, by });
+        res.templateRemoved++;
+        cleared.add(item.id);
+      } else if (kind === "starter" && item.isActive) {
+        const data = { isActive: false, updatedBy: o.by };
+        await tx.knowledgeItem.update({ where: { id: item.id }, data });
+        await recordKbChange(tx, { receptionistId: house.id, itemId: item.id, action: "update", before: item, after: { ...item, ...data }, by });
+        res.templateSwitchedOff++;
+        cleared.add(item.id);
+      }
+    }
+    if (isTemplateBookingQuestions(house.bookingQuestions)) {
+      await tx.receptionist.update({ where: { id: house.id }, data: { bookingQuestions: "" } });
+      res.bookingQuestionsCleared = true;
+    }
     if (o.switchOffOthers) {
-      for (const item of items.filter((i) => i.isActive && !written.has(i.id))) {
+      for (const item of items.filter((i) => i.isActive && !written.has(i.id) && !cleared.has(i.id))) {
         const data = { isActive: false, updatedBy: o.by };
         await tx.knowledgeItem.update({ where: { id: item.id }, data });
         await recordKbChange(tx, { receptionistId: house.id, itemId: item.id, action: "update", before: item, after: { ...item, ...data }, by });

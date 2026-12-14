@@ -6,6 +6,7 @@
 import { FAQ } from "./site-faq";
 import { FOLLOWUP_ADDON_PRICE, INDUSTRIES, PLAN_NAME, PRICES, PRICING, TRADE_KEYS } from "./site-content";
 import { CONNECTS, DATA_HANDLING } from "./site-trust";
+import { AGENT_TEMPLATES } from "./agent-templates";
 
 export const HOUSE_KB_TAG = "house-kb";
 
@@ -52,4 +53,25 @@ export function houseKnowledge(o: { company: string; receptionist: string; suppo
   // Our hours.
   add("HOURS", "Support and team hours", `${o.receptionist} answers ${c}'s line 24 hours a day, 7 days a week. Live support and meetings with the team: ${o.supportHours}. Urgent problems with a client's line are passed to the support person straight away at any time.`);
   return out;
+}
+
+const STARTERS = new Set(Object.values(AGENT_TEMPLATES).flatMap((t) => t.knowledge.map((k) => `${k.title.trim().toLowerCase()}\n${k.content.trim()}`)));
+const TEMPLATE_BOOKING_QUESTIONS = new Set(Object.values(AGENT_TEMPLATES).map((t) => t.settings.bookingQuestions.trim()).filter(Boolean));
+
+/**
+ * Entries copied from a client template (written for a trade or shop answering its own customers:
+ * service area, "we quote after seeing the job", TO FILL IN questions...). They don't belong on the
+ * company line. Anything edited or answered is kept: only blanks and word-for-word starters match.
+ */
+export function isClientStarter(i: { title: string; content: string; tags: string }): "blank" | "starter" | null {
+  const tags = i.tags.split(",").map((t) => t.trim());
+  if (tags.includes(HOUSE_KB_TAG)) return null;
+  if (/^TO FILL IN/i.test(i.content.trim())) return "blank";
+  if (STARTERS.has(`${i.title.trim().toLowerCase()}\n${i.content.trim()}`)) return "starter";
+  return null;
+}
+
+/** Booking questions left over from a client template ("What's the address of the property?"). */
+export function isTemplateBookingQuestions(q: string | null | undefined): boolean {
+  return TEMPLATE_BOOKING_QUESTIONS.has((q ?? "").trim());
 }

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { FAQ } from "@/lib/site-faq";
+import { CONNECTS, DATA_HANDLING } from "@/lib/site-trust";
 import { faqJsonLd, jsonLdScript } from "@/lib/seo";
 import { Eyebrow } from "./Eyebrow";
 import { Reveal } from "./Reveal";
@@ -34,16 +35,7 @@ export function FaqSection({ local = [] }: { local?: { q: string; a: string }[] 
   );
 }
 
-const CONNECTS: { title: string; desc: string }[] = [
-  { title: "Your current phone number", desc: "Forward from any Canadian or US carrier (Telus, Rogers, Bell, Shaw, Freedom and the rest), or move the number to us." },
-  { title: "Google Calendar", desc: "Checks when you're busy before it books, and puts each booking in your calendar with the customer invited." },
-  { title: "Online booking link", desc: "No calendar? Bookings go into your own Head Above calendar, and customers get a link to book or move a time." },
-  { title: "Text messages", desc: "Confirmations, reminders and a summary to you after every call. Customers can text your number too, including photos." },
-  { title: "Email", desc: "Lead alerts, and weekly and monthly reports of calls, bookings and after-hours calls." },
-  { title: "Your website's forms", desc: "Wix, WordPress, Squarespace, or anything that works with Zapier or Make: new enquiries are called back within minutes (Follow-Up Agent)." },
-  { title: "Google reviews", desc: "After a booked appointment, customers can get a short text asking for a Google review." },
-  { title: "Your dashboard", desc: "Every call's transcript and summary, bookings, messages and reports, in one place." },
-];
+
 
 export function ConnectsAndData() {
   return (
@@ -66,11 +58,7 @@ export function ConnectsAndData() {
           <Eyebrow dark>Your callers&apos; information</Eyebrow>
           <h2 style={{ lineHeight: 0.95 }} className="font-condensed-800 text-3xl text-[#EFE6D4] sm:text-[36px]">How call data is handled.</h2>
           <ul className="space-y-3 text-sm leading-relaxed text-[#EFE6D4]">
-            <li><strong className="text-[#D8B47A]">Calls aren&apos;t recorded.</strong> We keep a written transcript and summary, not the audio. Voicemail audio is deleted once it&apos;s been transcribed.</li>
-            <li><strong className="text-[#D8B47A]">How long:</strong> transcripts held by our voice provider are deleted after 90 days. Photos customers text you are deleted after 60 days. Your call history stays in your account while you&apos;re a client and is deleted when you ask or after you leave. Encrypted backups are kept for 30 days.</li>
-            <li><strong className="text-[#D8B47A]">Where:</strong> with the providers that run the service (ElevenLabs for the voice, Twilio for calls and texts, Anthropic and Google AI for call summaries, and our database and hosting). Some of them store or process data in the United States.</li>
-            <li><strong className="text-[#D8B47A]">The law:</strong> we handle personal information under Canada&apos;s PIPEDA and BC&apos;s Personal Information Protection Act. We never sell it or use it for advertising, and your calendar data is never used to train AI.</li>
-            <li><strong className="text-[#D8B47A]">Security:</strong> encryption in transit, encrypted credentials, two-step sign-in for our team, and access only for the people who need it.</li>
+            {DATA_HANDLING.map((d) => <li key={d.label}><strong className="text-[#D8B47A]">{d.label}</strong> {d.text}</li>)}
           </ul>
           <Link href="/privacy" className="inline-block text-sm font-semibold text-[#D8B47A]">Read the full privacy policy →</Link>
         </div>

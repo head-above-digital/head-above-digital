@@ -477,7 +477,8 @@ export async function syncReceptionist(receptionistId: string): Promise<{ agentI
 
     const { ids: toolIds, attached } = await syncAgentTools(r);
     const platform = await mergedPlatformSettings(r.elevenLabsAgentId, agentKind(r));
-    const config = { ...agentConfig(r, docs, attached, await voiceModelForAgent(r)), platform_settings: platform };
+    const { playbookFor } = await import("./house-playbook");
+    const config = { ...agentConfig({ ...r, housePlaybook: await playbookFor(r) }, docs, attached, await voiceModelForAgent(r)), platform_settings: platform };
     // If ElevenLabs ever rejects the security settings, still sync the agent (with a warning)
     // rather than leave it out of date.
     const send = async (body: object) => {

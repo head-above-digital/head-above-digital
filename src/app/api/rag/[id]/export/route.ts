@@ -11,7 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (format === "json") {
     return NextResponse.json({
       receptionist: { id: r.id, name: r.name, businessName: r.businessName, elevenLabsAgentId: r.elevenLabsAgentId },
-      systemPrompt: buildReceptionistPrompt(r),
+      systemPrompt: buildReceptionistPrompt({ ...r, housePlaybook: await (await import("@/lib/house-playbook")).playbookFor(r) }),
       documents: compileByCategory(r.knowledge, r.businessName),
       items: activeItems(r.knowledge).map((i) => ({ id: i.id, category: i.category, title: i.title, content: i.content, tags: i.tags, updatedAt: i.updatedAt })),
     });

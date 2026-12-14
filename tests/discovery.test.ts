@@ -69,7 +69,7 @@ describe("company receptionist prompt", () => {
   it("only sells demos on the company's own line", () => {
     expect(buildReceptionistPrompt(base)).not.toContain("get_personalization_questions");
     const own = buildReceptionistPrompt({ ...base, bookingAddsToCrm: true, bookingEnabled: true });
-    expect(own).toContain("Your main goal: book a demo.");
+    expect(own).toContain("Your main goal: Book a free demo");
     expect(own).toContain("up to five quick questions");
     expect(own).toContain("save_personalization_answers");
     expect(own).toContain("take_client_message");
@@ -87,5 +87,33 @@ describe("website currency", () => {
     expect(PRICES.USD).toMatchObject({ monthly: 109, blockPrice: 19 });
     expect(formatMoney("USD", 3600)).toBe("US$3,600");
     expect(formatMoney("CAD", 139)).toBe("CA$139");
+  });
+});
+
+describe("company receptionist playbook", async () => {
+  const { DEFAULT_PLAYBOOK, housePlaybookSection, parsePlaybook, parseObjections } = await import("@/lib/house-playbook-rules");
+  it("parses saved settings with safe defaults", () => {
+    expect(parsePlaybook("not json")).toEqual(DEFAULT_PLAYBOOK);
+    const p = parsePlaybook(JSON.stringify({ personalizeMax: 9, mainGoal: "", personalize: false, pitch: "We answer calls." }));
+    expect(p.personalizeMax).toBe(5);
+    expect(p.mainGoal).toBe(DEFAULT_PLAYBOOK.mainGoal);
+    expect(p.personalize).toBe(false);
+    expect(p.pitch).toBe("We answer calls.");
+  });
+  it("puts goals, questions, objections and limits into the instructions", () => {
+    const p = { ...DEFAULT_PLAYBOOK, qualifyQuestions: "How many trucks do you run?", objections: "Too pricey => Compare it with one missed job.\nbad line", personalizeMax: 3, neverSay: "Never mention competitors." };
+    const s = housePlaybookSection(p, { bookingEnabled: true });
+    expect(s).toContain("How many trucks do you run?");
+    expect(s).toContain('"Too pricey": Compare it with one missed job.');
+    expect(s).not.toContain("bad line");
+    expect(s).toContain("Ask at most 3");
+    expect(s).toContain("- mention competitors.");
+    expect(s).toContain("keypad_entry");
+    expect(parseObjections("a => b => c")).toEqual([{ objection: "a", answer: "b => c" }]);
+  });
+  it("skips personalisation when it's switched off", () => {
+    const s = housePlaybookSection({ ...DEFAULT_PLAYBOOK, personalize: false }, { bookingEnabled: false });
+    expect(s).not.toContain("get_personalization_questions");
+    expect(s).toContain("Collect two preferred times");
   });
 });

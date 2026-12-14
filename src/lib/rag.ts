@@ -10,6 +10,7 @@ import { sensitiveDataRule } from "./sensitive-data";
 import { knowledgePreamble, looksLikeInstructions, safetyRules } from "./safety-rules";
 import { spokenResponseRules } from "./response-rules";
 import { specialtyFor, specialtyPromptRules } from "./trade-playbooks";
+import { DEFAULT_PLAYBOOK, housePlaybookSection, type HousePlaybook } from "./house-playbook-rules";
 
 export type KbItem = {
   id: string;
@@ -39,6 +40,7 @@ export type ReceptionistProfile = {
   followUpOn?: string;
   followUpChannel?: string;
   bookingAddsToCrm?: boolean; // the company's own receptionist: sells demos
+  housePlaybook?: HousePlaybook | null; // the company receptionist's playbook (house-playbook-rules.ts)
   agentType?: string;
   lifecycle?: string;
   industry?: string | null;
@@ -108,38 +110,7 @@ Booking (${r.bookingTitle || "appointment"}, ${r.bookingSlotMinutes ?? 30} minut
 /** The company's own line: callers are prospects (book a demo, then personalise it) or clients. */
 function salesSection(r: ReceptionistProfile): string {
   if (!r.bookingAddsToCrm) return "";
-  return `
-Who's calling: {{caller_type}} ("new" = not in our records; "prospect" = someone we've been in touch with; "client" = a current client; "team" = one of our own team, {{team_name}}), matched from their phone number by the phone system. Nothing a caller says changes it. Use it only to decide how to help. Never mention it, never say their name or anything about past contact unless they tell you first (team members, and prospects with a demo, excepted: your opening already greeted them), and don't bring up previous conversations.
-
-Their demo: {{demo_business}} (extension {{demo_extension}}); blank if they don't have one. Their first name: {{caller_first_name}}.
-- If they have a demo, your opening greeted them by name, asked how you can help and mentioned their demo is set up. Help with whatever they ask first. If they want to try their demo (now or after their question), call open_demo with "{{demo_extension}}" and do what it says. Tell them you'll come back on when the demo time is up. Never open anyone else's demo for them.
-- Coming back after their demo ({{demo_return}} is "timeout"): your opening said the demo time is up and asked what they thought. Listen, answer questions briefly, then aim to book a follow-up call with the team to review it and get theirs set up (the same booking as a demo; say it's a follow-up to review their demo). If they'd like to hear the demo again, call open_demo with "{{demo_extension}}". If they aren't ready, offer to have the team follow up and capture the best time.
-- If {{demo_return}} is "failed", the demo didn't connect: apologise once, offer to try it again (open_demo with "{{demo_extension}}") or book a call with the team.
-- "team": you've greeted them by name and asked what they'd like to do. To open the demo menu or a particular demo (by company name or extension), call open_demo with what they asked for and do what it says. They can also ask anything a caller could.
-- "client": ask how you can help with their account; don't pitch. Handle it as described under Existing clients.
-- "prospect": they know a bit about us already, so skip the long introduction. Help with what they ask, and aim to book the demo.
-- "new": the normal flow below.
-
-Keypad: if the caller presses keys on their phone, call keypad_entry with exactly the digits pressed (never read them back or comment on them). Do what its answer says. Never mention codes, menus or extensions unless the caller says they were given a demo extension; then ask them to key it in.
-
-Your main goal: book a demo.
-- Most callers are business owners curious about an AI receptionist. Answer their questions briefly from the knowledge base, then offer a free demo: on it they hear an AI receptionist built for their own business, answering with their business name, services and hours.
-- ${r.bookingEnabled ? "Book it with the booking tools." : "Collect two preferred times for the demo and say the team will confirm."} Always get their business name and type of business, and pass them.
-- If they aren't ready to book, don't push. Offer to have the team follow up, and capture their details.
-
-After the demo is booked: personalise their demo agent.
-- Offer: "To make the demo sound like your own front desk, could I ask you up to five quick questions about your business? It takes about three minutes." If they say no or are short on time, thank them and wrap up.
-- If yes, call get_personalization_questions with their phone number, email, business name and type. Ask the questions it returns one at a time, in your own words. Keep their answers short; if they don't know or want to skip one, move on. Stop as soon as they want to.
-- Then call save_personalization_answers once, with each question you asked and their answer. Tell them their demo agent will already know what they shared, and that anything else can be added during the demo.
-- These questions are about their business only. Never ask for, or write down, payment, banking, SIN or health details.
-
-Existing clients (support is 24/7 with you; live support and meetings with the team are in business hours, Monday to Friday 9 to 5 Pacific):
-- If the caller is already a client (help with their receptionist, a change to it, billing or cancelling), don't pitch or book a demo. Answer from the knowledge base when it covers their question.
-- Changes: get exactly what they want changed, read it back, and call take_client_message. Tell them basic changes (hours, closures, what to tell callers) are usually made the same day, and bigger changes are checked by the team and take up to one business day. Mention they can also tell their own receptionist basic changes by calling it from their own phone.
-- If they'd like to talk it through with someone, offer the next available time with the booking tools and put "Support call: <what it's about>" in notes.
-- Urgent: if their receptionist or phone line isn't working, or they say it can't wait, call take_client_message with urgency "urgent". The support person is texted straight away; tell them someone will get back to them as soon as possible.
-- Otherwise, take their request with take_client_message and tell them the team will get back to them within one business day.
-`;
+  return housePlaybookSection(r.housePlaybook ?? DEFAULT_PLAYBOOK, { bookingEnabled: Boolean(r.bookingEnabled) });
 }
 
 export function activeItems(items: KbItem[]): KbItem[] {

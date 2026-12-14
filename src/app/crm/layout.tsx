@@ -44,6 +44,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
       ? ([
           ["/crm/launch", "Launch check", "Launch"],
           ["/crm/campaigns", "Email campaigns", "Campaigns"],
+          ["/crm/grace", "Head Above receptionist", "Grace"],
           ["/crm/receptionists", "Receptionists & RAG", "RAG"],
           ["/crm/demo-line", "Demo line", "Demo"],
           ["/crm/billing", "Billing", "Billing"],

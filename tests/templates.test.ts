@@ -8,6 +8,9 @@ describe("agent templates", () => {
       expect(t.settings.greeting({ businessName: "Acme", name: "Ava" })).toBe("Thanks for calling Acme, this is Ava. How can I help you today?");
       const titles = t.knowledge.map((x) => x.title);
       for (const must of ["Payment details over the phone", "Call recording", "Emergencies"]) expect(titles).toContain(must);
+      const rec = t.knowledge.find((k) => k.title === "Call recording")!;
+      expect(rec.content).toContain("aren't recorded");
+      expect(rec.content).not.toMatch(/calls are recorded/i);
       // Fill-in entries never go live with placeholder text.
       expect(t.knowledge.filter((x) => x.content.startsWith("TO FILL IN")).every((x) => !x.active)).toBe(true);
       expect(t.settings.checkinThreshold).toBeGreaterThanOrEqual(3);

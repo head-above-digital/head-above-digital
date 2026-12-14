@@ -65,7 +65,7 @@ const greet = (o: { businessName: string; name: string }, ask = "How can I help 
 /** Facts that are true for every client on our platform, so every agent knows them from day one. */
 const PLATFORM_FACTS: KbStarter[] = [
   { category: "POLICY", title: "Payment details over the phone", content: "We never take credit card, banking or other payment details over the phone or by text. The team handles payment directly and securely.", active: true },
-  { category: "POLICY", title: "Call recording", content: "Calls are recorded so the team can follow up accurately and improve service.", active: true },
+  { category: "POLICY", title: "Call recording", content: "Calls aren't recorded. We keep a written transcript and summary of the call so the team can follow up, not the audio, and voicemail audio is deleted once it's transcribed.", active: true },
   { category: "POLICY", title: "Emergencies", content: "If anyone is in danger (fire, a gas smell, carbon monoxide, an injury or a medical emergency), call 911 right away.", active: true },
 ];
 

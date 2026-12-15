@@ -176,3 +176,15 @@ function normaliseStage(v: string | null): string | null {
 export function dedupeKey(row: ImportRow): string {
   return row.account.domain ?? `${row.account.name.toLowerCase()}|${(row.account.city ?? "").toLowerCase()}`;
 }
+
+/**
+ * Rows to CSV text for downloads. Every cell is quoted; cells that a spreadsheet would run as a
+ * formula (starting with = + - @) get a leading apostrophe. Starts with a BOM so Excel reads UTF-8.
+ */
+export function toCsv(rows: string[][]): string {
+  const cell = (v: string) => {
+    const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  return `﻿${rows.map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
+}

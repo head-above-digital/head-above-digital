@@ -57,7 +57,7 @@ export async function rebuildKnowledge(form: FormData) {
   try {
     const { rebuildHouseKnowledge } = await import("@/lib/house-knowledge");
     const r = await rebuildHouseKnowledge({ by: session.email, switchOffOthers: form.get("switchOffOthers") === "on" });
-    notice = `Rebuilt from the website: ${r.added} added, ${r.updated} updated, ${r.unchanged} already up to date${r.switchedOff ? `, ${r.switchedOff} other entries switched off` : ""}${r.templateRemoved || r.templateSwitchedOff ? `; removed ${r.templateRemoved} blank client-template question${r.templateRemoved === 1 ? "" : "s"} and switched off ${r.templateSwitchedOff} client-template entr${r.templateSwitchedOff === 1 ? "y" : "ies"}` : ""}${r.bookingQuestionsCleared ? "; cleared the trade booking questions (your playbook's questions are used instead)" : ""}${r.followup ? `; the follow-up agent got the same ${r.followup} entries` : ""}. Syncing to ElevenLabs now. Undo any change under History on the knowledge page.`;
+    notice = `Rebuilt from the website: ${r.added} added, ${r.updated} updated, ${r.unchanged} already up to date${r.research ? `; ${r.research} added from our research (${r.researchAssumed} assumed: confirm them on the question sheet)` : ""}${r.switchedOff ? `, ${r.switchedOff} other entries switched off` : ""}${r.templateRemoved || r.templateSwitchedOff ? `; removed ${r.templateRemoved} blank client-template question${r.templateRemoved === 1 ? "" : "s"} and switched off ${r.templateSwitchedOff} client-template entr${r.templateSwitchedOff === 1 ? "y" : "ies"}` : ""}${r.bookingQuestionsCleared ? "; cleared the trade booking questions (your playbook's questions are used instead)" : ""}${r.followup ? `; the follow-up agent got the same ${r.followup} entries` : ""}. Syncing to ElevenLabs now. Undo any change under History on the knowledge page.`;
   } catch (e) {
     unstable_rethrow(e);
     back("knowledge", { error: msg(e) });
@@ -80,4 +80,43 @@ export async function syncGrace() {
     back("overview", { error: msg(e) });
   }
   back("overview", { notice });
+}
+
+/** Answer one row of the knowledge base question sheet: it becomes (or confirms) a knowledge entry. */
+export async function answerQuestion(form: FormData) {
+  const session = await requireAdmin();
+  const answer = str(form, "answer").trim().slice(0, 4000);
+  if (!answer) back("questions", { error: "Type an answer first" });
+  const { houseReceptionist } = await import("@/lib/house-line");
+  const { db } = await import("@/lib/db");
+  const { recordKbChange } = await import("@/lib/kb-history");
+  const { confirmedFields } = await import("@/lib/kb-review-rules");
+  const { HOUSE_ANSWER_TAG } = await import("@/lib/house-knowledge-rules");
+  const { looksLikeInstructions } = await import("@/lib/safety-rules");
+  const house = await houseReceptionist();
+  if (!house) back("questions", { error: "No company receptionist yet" });
+  if (looksLikeInstructions(answer)) back("questions", { error: "Write the answer as a fact callers can be told (not an instruction to the receptionist); the Playbook is for instructions." });
+  const by = { email: session.email, role: "ADMIN" };
+  const itemId = str(form, "itemId");
+  let title = "";
+  if (itemId) {
+    const item = await db.knowledgeItem.findFirst({ where: { id: itemId, receptionistId: house!.id } });
+    if (!item) back("questions", { error: "That entry wasn't found: it may have been deleted" });
+    const data = { ...confirmedFields(item!, { title: item!.title, content: answer }), updatedBy: session.email };
+    await db.$transaction(async (tx) => {
+      await tx.knowledgeItem.update({ where: { id: item!.id }, data });
+      await recordKbChange(tx, { receptionistId: house!.id, itemId: item!.id, action: "update", before: item!, after: { ...item!, ...data }, by });
+    });
+    title = data.title;
+  } else {
+    title = str(form, "question").trim().slice(0, 200);
+    if (!title) back("questions", { error: "Missing the question" });
+    const data = { receptionistId: house!.id, category: "FAQ", title, content: answer, tags: HOUSE_ANSWER_TAG, isActive: true, updatedBy: session.email };
+    await db.$transaction(async (tx) => {
+      const item = await tx.knowledgeItem.create({ data });
+      await recordKbChange(tx, { receptionistId: house!.id, itemId: item.id, action: "create", before: null, after: data, by });
+    });
+  }
+  await markHouseDirty();
+  back("questions", { notice: `Saved "${title}". Press Sync to ElevenLabs when you've answered the ones you want live.` });
 }

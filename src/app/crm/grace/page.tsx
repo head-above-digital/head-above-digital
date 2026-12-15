@@ -9,11 +9,13 @@ import { kbHistory } from "@/lib/kb-history";
 import { houseFollowupAgent, houseReceptionist } from "@/lib/house-line";
 import { housePlaybook } from "@/lib/house-playbook";
 import { parseObjections } from "@/lib/house-playbook-rules";
-import { HOUSE_KB_TAG } from "@/lib/house-knowledge-rules";
+import { HOUSE_KB_TAG, questionSheet } from "@/lib/house-knowledge-rules";
+import { HOUSE_RESEARCH, HOUSE_RESEARCH_DATE } from "@/lib/house-research";
+import { profileReport } from "@/lib/demo-research-rules";
 import { buildReceptionistPrompt } from "@/lib/rag";
 import { demoLineConfig, formatPhone } from "@/lib/demo-line";
 import { formatDate } from "@/lib/utils";
-import { rebuildKnowledge, resetPlaybook, savePlaybook, syncGrace } from "./actions";
+import { answerQuestion, rebuildKnowledge, resetPlaybook, savePlaybook, syncGrace } from "./actions";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -22,6 +24,7 @@ const TABS = [
   ["overview", "Overview"],
   ["playbook", "Playbook"],
   ["knowledge", "Knowledge"],
+  ["questions", "Question sheet"],
   ["instructions", "Full instructions"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -55,6 +58,8 @@ export default async function GracePage({ searchParams }: { searchParams: Promis
   ]);
   const active = knowledge.filter((k) => k.isActive);
   const fromWebsite = active.filter((k) => k.tags.includes(HOUSE_KB_TAG)).length;
+  const sheet = questionSheet({ items: knowledge, ownerQuestions: HOUSE_RESEARCH.ownerQuestions });
+  const SOURCE_LABEL = { assumed: "Grace is guessing", gap: "Blank", owner: "Question for you" } as const;
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -156,13 +161,39 @@ export default async function GracePage({ searchParams }: { searchParams: Promis
       {tab === "knowledge" ? (
         <div className="space-y-6">
           <form action={rebuildKnowledge} className="card space-y-2 text-sm">
-            <h2>Rebuild from the website</h2>
-            <p className="text-slate-600">Writes {house.name}&apos;s knowledge from the website&apos;s own content: the {"plan"} and prices, every FAQ answer, who it&apos;s for, what it connects to, how call data is handled, how the demo and setup work, and support hours (from the Playbook). Entries with the same title are updated; everything else you&apos;ve added stays. Every change is in History below and can be undone. The follow-up agent gets the same entries, and both sync to ElevenLabs.</p>
+            <h2>Rebuild from the website and our research</h2>
+            <p className="text-slate-600">Writes {house.name}&apos;s knowledge from the website&apos;s own content: the {"plan"} and prices, every FAQ answer, who it&apos;s for, what it connects to, how call data is handled, how the demo and setup work, and support hours (from the Playbook). Entries with the same title are updated; everything else you&apos;ve added stays. It also adds what the customer research found about {house.businessName} ({HOUSE_RESEARCH_DATE}), once each, with guesses marked (assumed) for you to confirm on the <Link href="/crm/grace?tab=questions" className="underline">Question sheet</Link>. It removes blank client-template questions too. Every change is in History below and can be undone. The follow-up agent gets the same entries, and both sync to ElevenLabs.</p>
             <label className="flex items-center gap-2"><input type="checkbox" name="switchOffOthers" /> Also switch off entries the rebuild doesn&apos;t write ({active.length - fromWebsite} live now). They stay in the list, switched off, so you can turn any back on.</label>
             <button className="btn">Rebuild knowledge</button>
           </form>
           <KnowledgeBaseEditor receptionistId={house.id} items={knowledge} returnTo={returnTo} />
           <KbHistory receptionistId={house.id} revisions={await kbHistory(house.id)} returnTo={returnTo} teamName="Team" />
+        </div>
+      ) : null}
+
+      {tab === "questions" ? (
+        <div className="space-y-6">
+          <div className="card space-y-2 text-sm">
+            <h2>Knowledge base question sheet</h2>
+            <p className="text-slate-600">The same questions a customer answers after their research: what {house.name} is guessing (marked assumed), anything still blank, and the questions the research couldn&apos;t answer. Each answer saves as a knowledge entry (in History, undoable); press <b>Sync to ElevenLabs</b> when you&apos;re done. {sheet.length ? <>{sheet.length} to answer.</> : null}</p>
+            <p className="text-xs text-slate-500">Prefer the client view? <a href={`/crm/receptionists/${house.id}/review`} target="_blank" className="underline">Open the review page</a> (the page customers get). <a href="/crm/grace/questions.csv" className="underline">Download as CSV</a> to fill in on paper.</p>
+          </div>
+          {sheet.length === 0 ? <Empty>Nothing to answer. Run Rebuild on the Knowledge tab after research changes.</Empty> : null}
+          {sheet.map((row, i) => (
+            <form key={`${row.itemId ?? row.question}`} action={answerQuestion} className="card space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2"><span className="text-xs text-slate-400">{i + 1}.</span><b>{row.topic}</b><Badge className={row.source === "owner" ? "bg-sky-100 text-sky-800" : row.source === "gap" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-700"}>{SOURCE_LABEL[row.source]}</Badge></div>
+              <p>{row.question}</p>
+              {row.current ? <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600"><span className="font-semibold">What {house.name} says now:</span> {row.current}</p> : null}
+              <input type="hidden" name="itemId" value={row.itemId ?? ""} />
+              <input type="hidden" name="question" value={row.question} />
+              <textarea name="answer" rows={2} required maxLength={4000} defaultValue={row.source === "assumed" ? row.current : ""} className="input" placeholder="What callers should be told" />
+              <button className="btn-secondary">{row.source === "assumed" ? "Confirm or save the correction" : "Save answer"}</button>
+            </form>
+          ))}
+          <details className="card text-sm">
+            <summary className="cursor-pointer font-semibold">The research behind it ({HOUSE_RESEARCH_DATE})</summary>
+            <pre className="mt-3 max-h-[60vh] overflow-auto whitespace-pre-wrap text-xs leading-relaxed">{profileReport(HOUSE_RESEARCH)}</pre>
+          </details>
         </div>
       ) : null}
 

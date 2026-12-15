@@ -7,6 +7,7 @@ import { FAQ } from "./site-faq";
 import { FOLLOWUP_ADDON_PRICE, INDUSTRIES, PLAN_NAME, PRICES, PRICING, TRADE_KEYS } from "./site-content";
 import { CONNECTS, DATA_HANDLING } from "./site-trust";
 import { AGENT_TEMPLATES } from "./agent-templates";
+import { ASSUMED_TAG, DEMO_RESEARCH_TAG, profileToKnowledge, type DemoProfile } from "./demo-research-rules";
 
 export const HOUSE_KB_TAG = "house-kb";
 
@@ -47,7 +48,7 @@ export function houseKnowledge(o: { company: string; receptionist: string; suppo
   add("FAQ", "Other job software (Jobber, Housecall Pro, Tekmetric and others)", `${c} tells each business honestly what works with their system today; the team checks it on the demo or a follow-up call.`);
 
   // Call data and privacy.
-  for (const d of DATA_HANDLING) add("POLICY", `Call data: ${d.label.replace(/[.:]$/, "").toLowerCase()}`, `${d.label.replace(/:$/, "")}: ${d.text}`);
+  for (const d of DATA_HANDLING) add("POLICY", `Call data: ${d.label.replace(/[.:]$/, "").toLowerCase()}`, `${d.label.replace(/[.:]$/, "")}: ${d.text}`);
   add("POLICY", "Payment details", "Payment details are never taken over the phone. Clients pay through a secure online payment link.");
 
   // Our hours.
@@ -74,4 +75,50 @@ export function isClientStarter(i: { title: string; content: string; tags: strin
 /** Booking questions left over from a client template ("What's the address of the property?"). */
 export function isTemplateBookingQuestions(q: string | null | undefined): boolean {
   return TEMPLATE_BOOKING_QUESTIONS.has((q ?? "").trim());
+}
+
+/** A title without the "(assumed)" marker, lowercased: how research entries are matched. */
+export const baseTitle = (t: string) => t.replace(/\s*\(assumed\)\s*$/i, "").trim().toLowerCase();
+
+export type HouseResearchEntry = { category: string; title: string; content: string; tags: string; assumed: boolean };
+
+/**
+ * Grace's entries from our own research profile, made exactly as a customer's are
+ * (profileToKnowledge), minus the trade playbook starters and generic quote line (we're not a trade) and anything the
+ * website entries already cover (the website wins).
+ */
+export function houseResearchEntries(p: DemoProfile, websiteTitles: string[]): HouseResearchEntry[] {
+  const taken = new Set(websiteTitles.map(baseTitle));
+  return profileToKnowledge(p)
+    // The generic "Pricing" line is for a trade that quotes per job; our plan prices are on the website.
+    .filter((e) => !e.tags.includes("layer1-playbook") && !(e.category === "PRICING" && e.title === "Pricing") && !taken.has(baseTitle(e.title)))
+    .map((e) => {
+      const assumed = e.tags.includes(ASSUMED_TAG);
+      return { category: e.category, title: e.title, content: e.content, tags: [HOUSE_KB_TAG, DEMO_RESEARCH_TAG, ...(assumed ? [ASSUMED_TAG] : [])].join(","), assumed };
+    });
+}
+
+export type QuestionRow = { itemId: string | null; topic: string; question: string; current: string; source: "assumed" | "gap" | "owner" };
+
+/** Answers given on the question sheet to the research's owner questions (saved as FAQ entries). */
+export const HOUSE_ANSWER_TAG = "house-answer";
+
+/**
+ * The knowledge base question sheet: what Grace is guessing (assumed entries still unconfirmed),
+ * blanks still to fill in, and the research's questions for the owner, most important first.
+ */
+export function questionSheet(o: {
+  items: { id: string; title: string; content: string; tags: string; isActive: boolean }[];
+  ownerQuestions: string[];
+}): QuestionRow[] {
+  const rows: QuestionRow[] = [];
+  for (const i of o.items) {
+    const tags = i.tags.split(",").map((t) => t.trim());
+    if (/^TO FILL IN/i.test(i.content.trim())) rows.push({ itemId: i.id, topic: i.title, question: i.content.replace(/^TO FILL IN[:\s]*/i, "").trim() || `What should Grace say about ${i.title.toLowerCase()}?`, current: "(blank: Grace says the team will confirm)", source: "gap" });
+    else if (i.isActive && tags.includes(ASSUMED_TAG)) rows.push({ itemId: i.id, topic: i.title.replace(/\s*\(assumed\)\s*$/i, ""), question: "Is this right? Correct it or say what to tell callers.", current: i.content, source: "assumed" });
+  }
+  // An owner question is answered once an entry has it as its title.
+  const answered = new Set(o.items.map((i) => i.title.trim().toLowerCase()));
+  for (const q of o.ownerQuestions) if (!answered.has(q.trim().slice(0, 200).toLowerCase())) rows.push({ itemId: null, topic: "From the research", question: q, current: "", source: "owner" });
+  return rows;
 }

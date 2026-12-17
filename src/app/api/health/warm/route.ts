@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { cachedHouseReceptionist } from "@/lib/answer-path";
 import { verifySharedSecret } from "@/lib/webhook-verify";
-import { inWarmHours } from "@/lib/warm-hours";
+import { inWarmHours, needsPayingRecheck, PAYING_STATUSES, warmDbMode } from "@/lib/warm-hours";
 
 export const preferredRegion = "iad1";
 export const dynamic = "force-dynamic";
@@ -15,10 +15,24 @@ function authorized(req: Request): boolean {
   return verifySharedSecret(bearer, cron) || verifySharedSecret(req.headers.get("x-warm"), warm);
 }
 
-// Warm-up ping (vercel.json cron, every 4 minutes): keeps a server instance running and the database
-// awake during business hours, so the first call after a quiet spell doesn't wait for either to
-// start. Does one tiny query and fills Grace's cache. Outside business hours it does nothing, so the
-// database can sleep.
+// Whether any client is paying, remembered on this server instance so the check itself doesn't keep
+// waking the database (the 4-minute pings keep the instance, and so this, alive).
+let payingCache: { paying: boolean; at: number } | null = null;
+
+async function hasPayingClients(): Promise<boolean> {
+  const mode = warmDbMode();
+  if (mode !== "auto") return mode === "always";
+  if (needsPayingRecheck(payingCache, Date.now())) {
+    const n = await db.subscription.count({ where: { status: { in: PAYING_STATUSES } } });
+    payingCache = { paying: n > 0, at: Date.now() };
+  }
+  return payingCache!.paying;
+}
+
+// Warm-up ping (vercel.json cron, every 4 minutes): keeps a server instance running and, once there
+// are paying clients, the database awake during business hours, so the first call after a quiet spell
+// doesn't wait for either to start. Does one tiny query and fills Grace's cache. Outside business hours,
+// or before anyone pays (checked every few hours), it leaves the database alone so it can sleep.
 export async function GET(req: Request) {
   if (!authorized(req)) return new Response("Forbidden", { status: 403 });
   if (!inWarmHours(new Date())) {
@@ -26,6 +40,9 @@ export async function GET(req: Request) {
   }
   const started = Date.now();
   try {
+    if (!(await hasPayingClients())) {
+      return Response.json({ ok: true, skipped: "no paying clients yet" }, { headers: { "Cache-Control": "no-store" } });
+    }
     await db.$queryRaw`SELECT 1`;
     await cachedHouseReceptionist();
     return Response.json({ ok: true, ms: Date.now() - started }, { headers: { "Cache-Control": "no-store" } });

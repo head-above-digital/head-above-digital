@@ -32,3 +32,19 @@ describe("minutesWarnings", () => {
     expect(out[0].share).toBe(1.2);
   });
 });
+
+import { needsPayingRecheck, PAYING_RECHECK_MS, warmDbMode } from "@/lib/warm-hours";
+
+describe("warm-up database check", () => {
+  it("re-checks for paying clients only when unknown or stale", () => {
+    expect(needsPayingRecheck(null, 1000)).toBe(true);
+    expect(needsPayingRecheck({ paying: false, at: 0 }, PAYING_RECHECK_MS - 1)).toBe(false);
+    expect(needsPayingRecheck({ paying: false, at: 0 }, PAYING_RECHECK_MS)).toBe(true);
+  });
+  it("reads the WARM_DB override", () => {
+    expect(warmDbMode({})).toBe("auto");
+    expect(warmDbMode({ WARM_DB: "Always" })).toBe("always");
+    expect(warmDbMode({ WARM_DB: "never" })).toBe("never");
+    expect(warmDbMode({ WARM_DB: "x" })).toBe("auto");
+  });
+});

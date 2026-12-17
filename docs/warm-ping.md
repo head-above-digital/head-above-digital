@@ -27,3 +27,10 @@ there are about 10 paying clients, a paid Neon plan with "scale to zero" turned 
 database wake-up entirely, and the ping then only keeps Vercel warm.
 
 Without `WARM_TOKEN` set in Vercel the route answers anyone (it only runs `SELECT 1`), so set it.
+
+## Only once someone pays
+
+The warm-up only keeps the database awake once at least one client has an active, trialing or
+past-due subscription. Until then it keeps the Vercel instance warm but leaves the database alone so
+it can sleep. It re-checks every 3 hours, so warming starts on its own within about 3 hours of the
+first client subscribing. Override with the `WARM_DB` environment variable: `always` or `never`.

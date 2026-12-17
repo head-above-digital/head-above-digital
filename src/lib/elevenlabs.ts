@@ -228,6 +228,41 @@ export function salesTools(r: { id: string; ragToken: string }) {
   };
 }
 
+/**
+ * Grace's admin mode (src/lib/admin-mode.ts): one tool, many actions. The app checks the live call is
+ * from an administrator's mobile and, for changes, that the admin PIN was keyed on this call.
+ */
+export function adminTools(r: { id: string; ragToken: string }) {
+  return {
+    admin: {
+      type: "webhook",
+      name: "admin",
+      description:
+        "Admin mode, only when caller_type is team and admin_mode isn't empty. Actions: brief (today's summary), pending (what's waiting for approval, numbered), decide (approve/reject/feedback on a pending item by number), change (change a receptionist: target is the business name, empty for our own line), undo (their latest change), followups (who's waiting for a call back, numbered), call_lead (the follow-up agent calls a listed lead now), build_demo (research a prospect and build their demo; target is the business name), unlock (enter the admin PIN on the keypad). Always do exactly what the result says.",
+      response_timeout_secs: 25,
+      api_schema: {
+        url: `${appUrl()}/api/agent-tools/${r.id}/admin`,
+        method: "POST",
+        request_headers: { Authorization: `Bearer ${r.ragToken}` },
+        request_body_schema: {
+          type: "object",
+          properties: {
+            action: { type: "string", enum: ["brief", "pending", "decide", "change", "undo", "followups", "call_lead", "build_demo", "unlock"], description: "What they asked for." },
+            target: str("Business name the change or demo is for. Empty for Head Above Digital (you, Grace)."),
+            request: str("For change: what to change, in their words, as confirmed."),
+            item: { type: "number", description: "For decide or call_lead: the number from the list you read out." },
+            decision: { type: "string", enum: ["approve", "reject", "feedback"], description: "For decide." },
+            feedback: str("For decide: feedback or a note, in their words."),
+            confirmed: { type: "boolean", description: "false the first time; true only after you read the result's summary back and they said yes." },
+            call_sid: { type: "string", dynamic_variable: "call_sid" },
+          },
+          required: ["action"],
+        },
+      },
+    },
+  };
+}
+
 /** Post-call fields ElevenLabs extracts from each call; the CRM uses them for outcomes and caller follow-ups. */
 export const DATA_COLLECTION = {
   caller_name: { type: "string", description: "The caller's name as they gave it, or empty if not given." },
@@ -390,7 +425,7 @@ type ToolSource = Parameters<typeof bookingTools>[0] & { bookingEnabled: boolean
 /** Create or update the agent's webhook tools; returns every known tool id and the ones to attach. */
 async function syncAgentTools(r: ToolSource): Promise<{ ids: ToolIds; attached: string[] }> {
   const ids: ToolIds = { ...safeJson<ToolIds>(r.elevenLabsToolIds, {}) }; // tools turned off stay known, just detached
-  const wanted = { ...(r.bookingEnabled ? bookingTools(r) : {}), ...(r.bookingAddsToCrm ? salesTools(r) : {}), ...(r.agentType === "builder" ? builderTools(r) : {}), ...(r.agentType === "checkin" ? checkinTools(r) : {}), ...(isClientInbound(r) ? ownerTools(r) : {}) };
+  const wanted = { ...(r.bookingEnabled ? bookingTools(r) : {}), ...(r.bookingAddsToCrm ? salesTools(r) : {}), ...(r.bookingAddsToCrm && r.agentType === "inbound" ? adminTools(r) : {}), ...(r.agentType === "builder" ? builderTools(r) : {}), ...(r.agentType === "checkin" ? checkinTools(r) : {}), ...(isClientInbound(r) ? ownerTools(r) : {}) };
   const attached: string[] = [];
   for (const [name, tool_config] of Object.entries(wanted)) {
     const id = ids[name];
@@ -424,7 +459,7 @@ export function agentConfig(
   const house = Boolean((r as { bookingAddsToCrm?: boolean }).bookingAddsToCrm) && !followup && !builder && !checkin;
   const clientLine = !house && isClientInbound(r as { agentType?: string; bookingAddsToCrm?: boolean; lifecycle?: string });
   // Our line: the opening is chosen per call (team members are greeted by name).
-  const dynamicDefaults = house ? { caller_type: "new", team_name: "", opening: greeting, call_sid: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" } : clientLine ? { caller_role: "customer", owner_name: "", caller_context: "", call_sid: "" } : checkin ? CHECKIN_DYNAMIC_DEFAULTS : builder ? BUILDER_DYNAMIC_DEFAULTS : followup ? { lead_first_name: "there", lead_name: "the person who contacted us", lead_request: "They asked to be contacted.", lead_id: "" } : null;
+  const dynamicDefaults = house ? { caller_type: "new", team_name: "", admin_mode: "", opening: greeting, call_sid: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" } : clientLine ? { caller_role: "customer", owner_name: "", caller_context: "", call_sid: "" } : checkin ? CHECKIN_DYNAMIC_DEFAULTS : builder ? BUILDER_DYNAMIC_DEFAULTS : followup ? { lead_first_name: "there", lead_name: "the person who contacted us", lead_request: "They asked to be contacted.", lead_id: "" } : null;
   return {
     name: `${r.businessName} — ${r.name}${followup ? " (follow-up)" : builder ? " (demo builder)" : checkin ? " (owner check-in)" : ""}`,
     conversation_config: {

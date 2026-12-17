@@ -145,7 +145,7 @@ export async function openDemoForTeam(callSid: string, wanted: string): Promise<
   return { message: `No demo matches "${said}". ${names ? `Recent demos: ${names}. Ask which one they want.` : "There are no demos set up yet."}`, redirect: null };
 }
 
-function demoNumber(): string | null {
+export function demoNumber(): string | null {
   return process.env.TWILIO_DEMO_NUMBER ? toE164(process.env.TWILIO_DEMO_NUMBER) : null;
 }
 

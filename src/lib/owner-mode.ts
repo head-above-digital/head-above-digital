@@ -131,6 +131,11 @@ async function resync(receptionistId: string) {
 export async function undoLatest(r: R): Promise<string> {
   const last = await db.ownerUpdate.findFirst({ where: { receptionistId: r.id, undoneAt: null, createdAt: { gte: new Date(Date.now() - 7 * 86400_000) } }, orderBy: { createdAt: "desc" } });
   if (!last) return "There's nothing recent to undo.";
+  return undoUpdate(r, last);
+}
+
+/** Reverse one recorded change (owner mode or Grace's admin mode). */
+export async function undoUpdate(r: R, last: { id: string; undo: string; summary: string }): Promise<string> {
   const u = JSON.parse(last.undo) as Undo;
   const fresh = await db.receptionist.findUniqueOrThrow({ where: { id: r.id } });
   if (u.closedDates?.length) await db.receptionist.update({ where: { id: r.id }, data: { bookingClosedDates: removeClosedDates(fresh.bookingClosedDates, u.closedDates) } });
@@ -169,26 +174,36 @@ export async function ownerMessages(r: R): Promise<string> {
 export async function ownerRequestOnCall(r: R, callSid: string, request: string, confirmed: boolean): Promise<string> {
   const from = await liveCaller(callSid, r.businessNumber);
   if (!from || !(await ownerCaller(r, from))) return "This isn't the owner's phone, so no changes can be made on this call. Say the owner can call from their own phone, text this number from it, or use their portal.";
-  const key = `owner.pending.${callSid}`;
-  if (!confirmed) {
-    const p = await plan(r, request);
-    if (p.action === "messages") return `Read these to the owner: ${await ownerMessages(r)}`;
-    if (p.action === "unclear") return `Ask the owner: ${p.question ?? "What would you like to change?"}`;
+  return planOrApply(r, { callSid, from, request, confirmed, toolName: "owner_request", textFrom: r.businessNumber });
+}
+
+/**
+ * Plan a change and read it back (confirmed = false), or apply exactly the plan that was read back
+ * (confirmed = true). The caller has already been checked. Used by owner mode and by Grace's admin mode
+ * (which acts on any receptionist; `textFrom` is the number the confirmation text comes from).
+ */
+export async function planOrApply(r: R, o: { callSid: string; from: string; request: string; confirmed: boolean; toolName: string; textFrom: string | null; who?: string }): Promise<string> {
+  const key = `owner.pending.${o.callSid}.${r.id}`;
+  const who = o.who ?? "the owner";
+  if (!o.confirmed) {
+    const p = await plan(r, o.request);
+    if (p.action === "messages") return `Read these to ${who}: ${await ownerMessages(r)}`;
+    if (p.action === "unclear") return `Ask ${who}: ${p.question ?? "What would you like to change?"}`;
     const problems = planProblems(p, today(r.timezone).date);
-    if (problems.length) return `Ask the owner for ${problems.join(" and ")}.`;
-    await setSetting(key, JSON.stringify({ request, plan: p }));
-    return `Read this back and ask them to confirm: "${p.confirm}" If they say yes, call owner_request again with confirmed true. If they change anything, call it again with confirmed false and the corrected request.`;
+    if (problems.length) return `Ask ${who} for ${problems.join(" and ")}.`;
+    await setSetting(key, JSON.stringify({ request: o.request, plan: p }));
+    return `Read this back and ask them to confirm: "${p.confirm}" If they say yes, call ${o.toolName} again with confirmed true. If they change anything, call it again with confirmed false and the corrected request.`;
   }
   const pending = await getSetting(key);
-  if (!pending) return "Nothing is waiting to be confirmed. Call owner_request with confirmed false first.";
+  if (!pending) return `Nothing is waiting to be confirmed. Call ${o.toolName} with confirmed false first.`;
   const { request: original, plan: p } = JSON.parse(pending) as { request: string; plan: OwnerPlan };
   await setSetting(key, "");
   try {
-    const summary = await applyPlan(r, p, { channel: "call", byPhone: from, request: original });
-    await sendSms(from, confirmationText({ businessName: r.businessName, summary, channel: "call" }), r.businessNumber).catch((e) => console.warn("owner confirmation text", e));
-    return `Done. Tell the owner: ${summary}. A confirmation text is on its way; they can reply UNDO to reverse it. Ask if there's anything else.`;
+    const summary = await applyPlan(r, p, { channel: "call", byPhone: o.from, request: original });
+    if (o.textFrom) await sendSms(o.from, confirmationText({ businessName: r.businessName, summary, channel: "call" }), o.textFrom).catch((e) => console.warn("owner confirmation text", e));
+    return `Done. Tell ${who}: ${summary}.${o.textFrom ? " A confirmation text is on its way; they can reply UNDO to reverse it." : ""} Ask if there's anything else.`;
   } catch (err) {
-    return `That couldn't be done: ${(err as Error).message} Tell the owner, and offer an alternative.`;
+    return `That couldn't be done: ${(err as Error).message} Tell ${who}, and offer an alternative.`;
   }
 }
 

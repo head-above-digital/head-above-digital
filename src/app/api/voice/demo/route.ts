@@ -19,6 +19,7 @@ import { demoEndReason, matchDemoByName } from "@/lib/house-line-rules";
 import { DEMO_MAX_CALL_MINUTES } from "@/lib/call-guard-rules";
 import { withAfterAgent } from "@/lib/agent-fallback-rules";
 import { escapeXml } from "@/lib/twilio";
+import { adminByPhone, checkPinOnCall, hasAdminPin } from "@/lib/admin-mode";
 
 // Demo line directory. Twilio's Voice webhook for the demo number points here:
 //   1. Greet and <Gather> an extension.
@@ -117,6 +118,18 @@ export async function POST(req: Request) {
     return menu("Sorry, I couldn't find that one. Enter the extension, or say the company name.", attempt + 1);
   }
 
+  // Grace's admin mode: an administrator keys the admin PIN here (Twilio collects it, so it never
+  // reaches the AI or a transcript), then Grace picks up with admin changes unlocked or read-only.
+  if (!internal && step === "admin-pin") {
+    const grace = await houseReceptionist();
+    const admin = await adminByPhone(from);
+    if (!grace?.elevenLabsAgentId || !admin) return xml(twiml("<Hangup/>"));
+    const digits = cleanDigits(params.Digits);
+    const result = digits ? await checkPinOnCall(params.CallSid ?? "", from, digits) : "no";
+    if (result === "retry") return xml(adminPinGather("That PIN didn't match. Try again, then press pound.", attempt + 1));
+    return adminToGrace(grace, admin.firstName, from, to, params.CallSid ?? "", result === "ok" ? "unlocked" : "read-only");
+  }
+
   // First hit. Our own legs (builder, live demo) wait for digits. Everyone else reaches Grace, the
   // company receptionist, told only what kind of caller it is; without her, the old directory.
   if (step !== "ext") {
@@ -128,6 +141,12 @@ export async function POST(req: Request) {
     const contextP = grace?.elevenLabsAgentId
       ? withBudget(callerContext(from, greeting, team), GRACE_CONTEXT_BUDGET_MS, plainCallerContext(greeting))
       : null;
+    // An administrator: the PIN first (if one is set), then Grace in admin mode.
+    const admin = team ? await adminByPhone(from).catch(() => null) : null;
+    if (grace?.elevenLabsAgentId && admin) {
+      if (await hasAdminPin()) return xml(adminPinGather(`Hi ${admin.firstName || "there"}. Enter your admin PIN, then press pound. Or just press pound to skip.`, 1));
+      return adminToGrace(grace, admin.firstName, from, to, params.CallSid ?? "", "read-only");
+    }
     if (grace && !team) {
       const screened = await screenCall({ line: to, from, callSid: params.CallSid ?? "", limits: demoLineLimits(grace), r: grace }).catch(() => null);
       if (screened) return xml(screened);
@@ -209,5 +228,28 @@ async function callStartedMs(callSid: string): Promise<number | null> {
     return Number.isFinite(t) ? t : null;
   } catch {
     return null;
+  }
+}
+
+function adminPinGather(prompt: string, attempt: number) {
+  const action = `${base()}/api/voice/demo?step=admin-pin&attempt=${attempt}`;
+  return twiml(`<Gather input="dtmf" finishOnKey="#" timeout="8" action="${escapeXml(action)}" method="POST">${say(prompt)}</Gather><Redirect method="POST">${escapeXml(action)}</Redirect>`);
+}
+
+/** Hand the call to Grace in admin mode ("unlocked" allows changes; "read-only" doesn't). */
+async function adminToGrace(grace: import("@prisma/client").Receptionist, firstName: string, from: string, to: string, callSid: string, mode: "unlocked" | "read-only") {
+  const name = grace.name || "Grace";
+  const opening = mode === "unlocked"
+    ? `Hi${firstName ? ` ${firstName}` : ""}, it's ${name}, admin mode is unlocked. I can give you the brief, go through approvals, make changes, or switch to setup or follow-up. What would you like?`
+    : `Hi${firstName ? ` ${firstName}` : ""}, it's ${name}. I can give you the brief, read what's waiting for approval, or open a demo. Changes need your PIN. What would you like?`;
+  const { agentUnavailable, guardedHandoff } = await import("@/lib/agent-fallback");
+  try {
+    const handoff = await registerTwilioCall(grace.elevenLabsAgentId!, from, to, {
+      dynamicVariables: { caller_type: "team", team_name: firstName, admin_mode: mode, opening, call_sid: callSid, caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" },
+    });
+    return xml(guardedHandoff(grace, handoff));
+  } catch (err) {
+    console.error("demo line: admin register-call failed", err);
+    return xml(await agentUnavailable(grace, (err as Error).message ?? "the agent couldn't be reached"));
   }
 }

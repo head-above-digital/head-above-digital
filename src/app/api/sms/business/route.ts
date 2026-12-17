@@ -8,6 +8,8 @@ import { handleCustomerText, receptionistForSharedText, textsCustomers } from "@
 import { parseMedia, bodyWithPhotos } from "@/lib/photo-rules";
 import { acceptPhotos, logPhotoAck } from "@/lib/photos";
 import { handleOwnerText, ownerCaller } from "@/lib/owner-mode";
+import { isUndo } from "@/lib/owner-mode-rules";
+import { demoNumber } from "@/lib/house-line";
 import { isClientInbound } from "@/lib/elevenlabs";
 import { isBlocked } from "@/lib/call-guard";
 
@@ -31,6 +33,15 @@ export async function POST(req: Request) {
   const body = params.Body ?? "";
   const from = toE164(params.From ?? "");
   const media = parseMedia(params);
+  // An administrator replying UNDO to a change they made through Grace's admin mode.
+  if (isUndo(body) && from && (r?.bookingAddsToCrm || toE164(params.To ?? "") === demoNumber())) {
+    const { adminUndoByText } = await import("@/lib/admin-mode");
+    const reply = await adminUndoByText(from).catch((e) => {
+      console.error("admin undo text", e);
+      return "Sorry, that didn't go through. Undo it in the CRM.";
+    });
+    if (reply) return xml(twiml(`<Message>${escapeXml(reply.slice(0, 1500))}</Message>`));
+  }
   // Photos can come with no words at all, but only a client's live line takes them.
   if (!r || !from || (!body && !(media.length && textsCustomers(r) && r.photoTextsOn))) return xml(twiml(""));
   if (await isBlocked(from)) return xml(twiml(""));

@@ -120,3 +120,25 @@ export async function answerQuestion(form: FormData) {
   await markHouseDirty();
   back("questions", { notice: `Saved "${title}". Press Sync to ElevenLabs when you've answered the ones you want live.` });
 }
+
+/** Set or replace the admin PIN for Grace's admin mode (only a hash is kept). */
+export async function saveAdminPin(form: FormData) {
+  const session = await requireAdmin();
+  const pin = str(form, "pin").trim();
+  if (pin !== str(form, "confirm").trim()) back("admin", { error: "The two PINs don't match." });
+  const { setAdminPin } = await import("@/lib/admin-mode");
+  const problem = await setAdminPin(pin);
+  if (problem) back("admin", { error: problem });
+  const { houseReceptionist } = await import("@/lib/house-line");
+  const { recordActivity } = await import("@/lib/outreach");
+  const house = await houseReceptionist();
+  if (house) await recordActivity({ accountId: house.accountId, type: "NOTE", source: "system", subject: "Admin PIN changed", body: `Changed by ${session.email}.` });
+  back("admin", { notice: "Admin PIN saved. Call your line from your mobile to try it." });
+}
+
+export async function removeAdminPin() {
+  await requireAdmin();
+  const { clearAdminPin } = await import("@/lib/admin-mode");
+  await clearAdminPin();
+  back("admin", { notice: "Admin PIN removed. Admin mode is read-only until you set a new one." });
+}

@@ -15,7 +15,10 @@ import { profileReport } from "@/lib/demo-research-rules";
 import { buildReceptionistPrompt } from "@/lib/rag";
 import { demoLineConfig, formatPhone } from "@/lib/demo-line";
 import { formatDate } from "@/lib/utils";
-import { answerQuestion, rebuildKnowledge, resetPlaybook, savePlaybook, syncGrace } from "./actions";
+import { answerQuestion, rebuildKnowledge, removeAdminPin, resetPlaybook, saveAdminPin, savePlaybook, syncGrace } from "./actions";
+import { hasAdminPin } from "@/lib/admin-mode";
+import { toE164 } from "@/lib/twilio";
+import { PIN_MAX, PIN_MIN } from "@/lib/admin-mode-rules";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -25,6 +28,7 @@ const TABS = [
   ["playbook", "Playbook"],
   ["knowledge", "Knowledge"],
   ["questions", "Question sheet"],
+  ["admin", "Admin by phone"],
   ["instructions", "Full instructions"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -56,6 +60,11 @@ export default async function GracePage({ searchParams }: { searchParams: Promis
     db.callLog.count({ where: { receptionistId: house.id, startedAt: { gte: since }, outcome: "BOOKED" } }),
     db.callLog.findMany({ where: { receptionistId: house.id }, orderBy: { startedAt: "desc" }, take: 10, select: { id: true, startedAt: true, callerName: true, callerNumber: true, outcome: true, summary: true, durationSec: true } }),
   ]);
+  const [pinSet, admins] = tab === "admin" ? await Promise.all([hasAdminPin(), db.user.findMany({ where: { role: "ADMIN", disabled: false }, select: { id: true, name: true, email: true, phone: true } })]) : [false, []];
+  const adminPhones = admins.flatMap((a) => (a.phone ? [a.phone] : []));
+  const adminChanges = tab === "admin" && adminPhones.length
+    ? await db.ownerUpdate.findMany({ where: { byPhone: { in: adminPhones.map((p) => toE164(p)) } }, orderBy: { createdAt: "desc" }, take: 15, include: { receptionist: { select: { businessName: true } } } })
+    : [];
   const active = knowledge.filter((k) => k.isActive);
   const fromWebsite = active.filter((k) => k.tags.includes(HOUSE_KB_TAG)).length;
   const sheet = questionSheet({ items: knowledge, ownerQuestions: HOUSE_RESEARCH.ownerQuestions });
@@ -194,6 +203,51 @@ export default async function GracePage({ searchParams }: { searchParams: Promis
             <summary className="cursor-pointer font-semibold">The research behind it ({HOUSE_RESEARCH_DATE})</summary>
             <pre className="mt-3 max-h-[60vh] overflow-auto whitespace-pre-wrap text-xs leading-relaxed">{profileReport(HOUSE_RESEARCH)}</pre>
           </details>
+        </div>
+      ) : null}
+
+      {tab === "admin" ? (
+        <div className="space-y-4">
+          <div className="card space-y-2 text-sm">
+            <h2>Admin mode on {house.name}</h2>
+            <p className="text-slate-600">When an administrator calls {config.number ? formatPhone(config.number) : "the line"} from the mobile on their CRM login, {house.name} works for them instead of as a receptionist. Everyone else gets the normal receptionist. The app checks the real caller number with the phone company on every request; nothing a caller says can switch it on.</p>
+            <ul className="list-disc space-y-1 pl-5 text-slate-600">
+              <li><b>Without the PIN</b> (read-only): today&apos;s brief, what&apos;s waiting for approval, who&apos;s waiting for a call back, and the demo menu.</li>
+              <li><b>With the PIN</b>, keyed on the phone before {house.name} answers (or when she asks): change {house.name} or any client&apos;s or prospect&apos;s receptionist, approve, reject or leave feedback on drafts and client requests, build a prospect&apos;s demo, have the follow-up agent call a lead back, and undo.</li>
+              <li>Ask her to switch roles: briefing, Head Above account, approvals, setup agent, follow-up agent. Every change is read back first, logged on the account, and texted to you with &quot;Reply UNDO&quot;.</li>
+              <li>Not by phone: billing, cancelling, deleting accounts and sending emails.</li>
+            </ul>
+            <p className="text-xs text-slate-500">The PIN is collected by the phone system, so it never reaches the AI or a transcript. Three wrong tries end the PIN prompt for that call; six wrong PINs in an hour lock it and text the administrators.</p>
+          </div>
+          <div className="card space-y-3 text-sm">
+            <h2>Admin PIN</h2>
+            <p>{pinSet ? <Badge className="bg-emerald-100 text-emerald-800">PIN set</Badge> : <Badge className="bg-amber-100 text-amber-800">No PIN: admin mode is read-only</Badge>}</p>
+            <form action={saveAdminPin} className="flex flex-wrap items-end gap-3">
+              <Field label={`${pinSet ? "New PIN" : "PIN"} (${PIN_MIN}-${PIN_MAX} digits)`}><input name="pin" type="password" inputMode="numeric" autoComplete="new-password" required minLength={PIN_MIN} maxLength={PIN_MAX} pattern="[0-9]*" className="input" /></Field>
+              <Field label="Again"><input name="confirm" type="password" inputMode="numeric" autoComplete="new-password" required minLength={PIN_MIN} maxLength={PIN_MAX} pattern="[0-9]*" className="input" /></Field>
+              <button className="btn">{pinSet ? "Change PIN" : "Set PIN"}</button>
+            </form>
+            {pinSet ? <form action={removeAdminPin}><button className="text-xs text-slate-500 underline">Remove the PIN (admin mode becomes read-only)</button></form> : null}
+          </div>
+          <div className="card space-y-2 text-sm">
+            <h2>Who gets admin mode</h2>
+            <ul className="space-y-1">
+              {admins.map((a) => (
+                <li key={a.id}>{a.name || a.email}: {a.phone ? <b>{formatPhone(a.phone)}</b> : <span className="text-amber-700">no mobile on their login, so no admin mode</span>}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-slate-500">Administrators only (not reps). Add a mobile number to a login in <Link href="/crm/settings" className="underline">Settings</Link>.</p>
+          </div>
+          <div className="card space-y-2 text-sm">
+            <h2>Recent changes made by phone</h2>
+            {adminChanges.length ? (
+              <ul className="space-y-1">
+                {adminChanges.map((c) => (
+                  <li key={c.id}><span className="text-xs text-slate-400">{formatDate(c.createdAt, true)}</span> {c.receptionist.businessName}: {c.summary}{c.undoneAt ? <span className="text-xs text-slate-400"> (undone)</span> : null}</li>
+                ))}
+              </ul>
+            ) : <p className="text-slate-500">None yet. Approvals, demo builds and follow-up calls are on each account&apos;s activity.</p>}
+          </div>
         </div>
       ) : null}
 

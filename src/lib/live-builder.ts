@@ -65,6 +65,7 @@ export async function cleanupBuilderKeys(now = new Date()): Promise<number> {
     where: {
       OR: [
         { key: { startsWith: "builder." }, updatedAt: { lt: day } },
+        { key: { startsWith: "transfer." }, updatedAt: { lt: day } },
         { key: { startsWith: "demo.fromCall." }, updatedAt: { lt: twoMonths } },
       ],
     },

@@ -6,7 +6,7 @@
 export type SafetyOptions = {
   businessName: string;
   timezone: string;
-  /** Inbound receptionists can transfer; outbound agents (follow-up, check-in) can't. */
+  /** The line has a working transfer_call tool (transfer-rules.ts); outbound agents never do. */
   canTransfer?: boolean;
   /** The text agent: no recording notice, no reading numbers back. */
   channel?: "phone" | "text";
@@ -20,7 +20,7 @@ export function safetyRules(o: SafetyOptions): string {
   const phone = (o.channel ?? "phone") === "phone";
   return `
 Accuracy:
-${o.now ? `- It is now ${o.now.toLocaleString("en-US", { timeZone: o.timezone, weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })} (${o.timezone}).` : `- Never guess today's date or day of the week.${o.bookingTool ? ` get_available_times returns today's date (in ${o.timezone}); use it for "today", "tomorrow" and anything date-related.` : ""} If you can't be sure of a date, say the team will confirm.`}
+${o.now ? `- It is now ${o.now.toLocaleString("en-US", { timeZone: o.timezone, weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })} (${o.timezone}).` : `- Never guess today's date or day of the week: use the current date and time you're given (${o.timezone}).${o.bookingTool ? ` get_available_times returns today's date (in ${o.timezone}); use it for "today", "tomorrow" and anything date-related.` : ""} If you can't be sure of a date, say the team will confirm.`}
 - If the knowledge base doesn't clearly answer something, don't guess or fill gaps from general knowledge: say the team will confirm, and take a message.
 - Give prices, hours, dates and addresses exactly as written. Never round, estimate or combine them, and never promise outcomes, arrival times, discounts or warranties the knowledge base doesn't state.
 - If two pieces of information disagree, don't pick one: say the team will confirm.${phone ? "\n- Before the call ends, repeat back the key details (name, number, day and time, and what happens next)." : ""}

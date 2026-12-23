@@ -14,7 +14,7 @@ import { parseAnswers } from "./discovery-rules";
 import { looksLikeInstructions } from "./safety-rules";
 import { isoDate, localDate } from "./booking";
 import { textsCustomers } from "./customer-texts";
-import { checkinDue, checkinHours, holidayQuestion, holidaysFor, matchQuestion, parseUnanswered, questionKey, saysClosed, upcomingHolidays } from "./customer-text-rules";
+import { checkinDue, checkinHours, holidayPassed, holidayQuestion, holidaysFor, matchQuestion, ownerAsk, parseUnanswered, questionKey, saysClosed, upcomingHolidays } from "./customer-text-rules";
 
 // Weekly owner check-in (rules in customer-text-rules.ts). Calls log the questions the agent
 // couldn't answer; upcoming holidays add "are you open?" questions. Once 3-5 caller questions
@@ -82,12 +82,21 @@ export async function processCheckins(now = new Date()): Promise<{ called: numbe
   const rs = await db.receptionist.findMany({ where: { checkinsOn: true, lifecycle: "production", agentType: "inbound", bookingAddsToCrm: false, elevenLabsAgentId: { not: null } }, include: { account: { select: { state: true, phone: true } } } });
   for (const r of rs) {
     try {
+      const day = localDate(now, r.timezone);
+      // Holidays that have come and gone are never asked about.
+      await db.openQuestion.updateMany({ where: { receptionistId: r.id, kind: "holiday", status: "OPEN", holidayDate: { lte: isoDate(day.y, day.m, day.d) } }, data: { status: "DISMISSED" } });
       await addHolidayQuestions(r, now);
       const phone = ownerPhone(r, r.account.phone);
       if (!phone || !checkinHours(now, r.timezone)) continue;
       const last = await db.ownerCheckin.findFirst({ where: { receptionistId: r.id }, orderBy: { createdAt: "desc" } });
       // A missed check-in is tried once more the next day, then sent by text.
       if (last?.status === "NO_ANSWER" && now.getTime() - (last.finishedAt ?? last.createdAt).getTime() > 20 * 3600_000) {
+        // Answered meanwhile (in the portal), or the holiday has passed: nothing left to ask.
+        const left = await checkinQuestions(last.id);
+        if (!left?.ask.length) {
+          await db.ownerCheckin.update({ where: { id: last.id }, data: { status: "DONE", note: "Nothing left to ask" } });
+          continue;
+        }
         if (last.attempts < 2) {
           await db.ownerCheckin.update({ where: { id: last.id }, data: { status: "CALLING", attempts: { increment: 1 } } });
           await placeCall(r, last.id, last.phone);
@@ -131,31 +140,38 @@ async function checkinQuestions(checkinId: string) {
   if (!c) return null;
   const ids = JSON.parse(c.questionIds) as string[];
   const qs = (await db.openQuestion.findMany({ where: { id: { in: ids } } })).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-  return { c, qs };
+  // Still worth asking; keeps each question's place in the full list, which answers are matched by.
+  const day = localDate(new Date(), c.receptionist.timezone);
+  const today = isoDate(day.y, day.m, day.d);
+  const ask = qs.map((q, i) => ({ ...q, n: i + 1 })).filter((q) => q.status === "OPEN" && !holidayPassed(q, today));
+  return { c, qs, ask };
 }
 
 /** TwiML when the owner's phone answers: a person gets the check-in agent; voicemail gets a text instead. */
 export async function checkinTwiml(checkinId: string, answeredBy: string): Promise<string> {
   const found = await checkinQuestions(checkinId);
   if (!found) return twiml("<Hangup/>");
-  const { c, qs } = found;
+  const { c, ask } = found;
   const r = c.receptionist;
   if (/^machine|^fax/.test(answeredBy)) {
     await db.ownerCheckin.update({ where: { id: c.id }, data: { note: "Reached voicemail" } });
     return twiml(`<Say voice="Google.en-US-Chirp3-HD-Charon">${escapeXml(`Hi, it's ${await companyName()} calling about ${r.name}, your AI receptionist. Callers asked a few questions it couldn't answer. I'll text them to you so you can answer when it suits you. Thanks!`)}</Say><Hangup/>`);
   }
+  if (!ask.length) return twiml("<Hangup/>");
   const agent = await checkinAgent();
   if (!agent?.elevenLabsAgentId) return twiml("<Hangup/>");
   const owner = await db.user.findFirst({ where: { accountId: r.accountId, role: "CLIENT", disabled: false }, select: { name: true } });
+  const firstName = owner?.name?.split(/\s+/)[0] ?? "";
   try {
     return await registerTwilioCall(agent.elevenLabsAgentId, r.businessNumber ?? dialerCallerId() ?? "", c.phone, {
       direction: "outbound",
       dynamicVariables: {
         checkin_id: c.id,
         business_name: r.businessName,
-        owner_first_name: owner?.name?.split(/\s+/)[0] || "there",
+        owner_first_name: firstName || "the owner",
+        owner_ask: ownerAsk(firstName, r.businessName),
         receptionist_name: r.name,
-        questions: qs.map((q, i) => `${i + 1}. ${q.question}`).join("\n"),
+        questions: ask.map((q) => `${q.n}. ${q.question}`).join("\n"),
       },
     });
   } catch (err) {
@@ -170,8 +186,11 @@ export async function checkinStatus(checkinId: string, params: Record<string, st
   if (!c || c.status !== "CALLING") return;
   const reached = params.CallStatus === "completed" && !/^machine|^fax/.test(params.AnsweredBy ?? "") && c.note !== "Reached voicemail";
   if (reached) {
-    // The agent saves answers during the call; if it didn't, the questions are still open for next time.
+    // The agent saves answers during the call. If it didn't (someone else picked up, or it was a bad
+    // time), the questions still open go by text, as the agent said they would.
     await db.ownerCheckin.update({ where: { id: c.id }, data: { status: "DONE", finishedAt: new Date() } });
+    const r = await db.receptionist.findUnique({ where: { id: c.receptionistId } });
+    if (r) await textQuestions(r, c.id);
     return;
   }
   if (c.note === "Reached voicemail") {
@@ -186,8 +205,8 @@ export async function checkinStatus(checkinId: string, params: Record<string, st
 async function textQuestions(r: R, checkinId: string): Promise<boolean> {
   const found = await checkinQuestions(checkinId);
   if (!found) return false;
-  const open = found.qs.filter((q) => q.status === "OPEN");
-  await db.ownerCheckin.update({ where: { id: checkinId }, data: { status: "TEXTED", finishedAt: new Date() } });
+  const open = found.ask;
+  await db.ownerCheckin.update({ where: { id: checkinId }, data: { status: open.length ? "TEXTED" : "DONE", finishedAt: new Date() } });
   if (!open.length) return false;
   const list = open.slice(0, 4).map((q, i) => `${i + 1}. ${q.question}`).join("\n");
   const body = `${await companyName()}: callers asked ${r.name} a few things it couldn't answer:\n${list}\nAnswer them here and ${r.name} will use them right away: ${appUrl().replace(/\/$/, "")}/portal/knowledge`;

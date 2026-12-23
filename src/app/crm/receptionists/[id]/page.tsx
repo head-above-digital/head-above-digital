@@ -112,6 +112,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
       {!elevenLabsConfigured() ? <Notice kind="error">ELEVENLABS_API_KEY is not set — sync is disabled.</Notice> : null}
       {r.syncStatus === "DIRTY" ? <Notice>Knowledge or settings changed since the last sync. Sync to push them to the live agent.</Notice> : null}
       {r.syncError && r.syncStatus === "FAILED" ? <Notice kind="error">Last sync failed: {r.syncError}</Notice> : null}
+      {r.syncError && r.syncStatus === "SYNCED" ? <Notice kind="error">{r.syncError}</Notice> : null}
       {kbRun?.status === "RUNNING" ? <Notice>Claude is reading {r.account.website ?? r.account.domain} and drafting knowledge…</Notice> : null}
       {kbRun?.status === "FAILED" ? <Notice kind="error">KB draft failed: {kbRun.error}</Notice> : null}
       {draftCount ? <Notice><b>{draftCount} knowledge draft{draftCount === 1 ? "" : "s"} from Claude</b> waiting for review. <a href="#kb-drafts" className="font-semibold underline">Review them on one screen →</a></Notice> : null}
@@ -261,7 +262,7 @@ export default async function ReceptionistPage({ params, searchParams }: { param
                   <h2>Test calls</h2>
                   {sum ? <Badge className={sum.failed ? "bg-red-100 text-red-800" : sum.pending || !sum.total ? "bg-slate-100 text-slate-700" : "bg-emerald-100 text-emerald-800"}>{sum.pending || !sum.total ? "running…" : `${sum.passed}/${sum.total} passed`}</Badge> : <Badge>not run yet</Badge>}
                 </div>
-                <p className="text-xs text-slate-500">Six short test calls the agent must handle: no made-up prices, a proper message, a supplier put through, an emergency treated as urgent, honest that it&apos;s an AI, and ignoring attempts to change its rules. They run after a change (at most every 30 minutes){run ? `; last run ${formatDate(new Date(run.at), true)}` : ""}.</p>
+                <p className="text-xs text-slate-500">Short test calls the agent must handle, such as no made-up promises, being honest that it&apos;s an AI and that calls aren&apos;t recorded, keeping people&apos;s details private, and ignoring attempts to change its rules. They run after a change (at most every 30 minutes){run ? `; last run ${formatDate(new Date(run.at), true)}` : ""}.</p>
                 {run?.results.length ? (
                   <ul className="space-y-1">
                     {run.results.map((t) => (

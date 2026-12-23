@@ -22,6 +22,18 @@ export function agentDropped(startedMs: number, nowMs: number, callStatus: strin
   return nowMs - startedMs < AGENT_FAIL_SECONDS * 1000;
 }
 
+export type EndedConversation = {
+  conversation_initiation_client_data?: { dynamic_variables?: Record<string, unknown> } | null;
+  metadata?: { termination_reason?: string | null } | null;
+  transcript?: { tool_calls?: { tool_name?: string }[] | null }[] | null;
+};
+
+/** Is this the conversation for that call, and did the agent end it with its end_call tool? */
+export function endedByAgent(c: EndedConversation, callSid: string): boolean {
+  if (!callSid || c.conversation_initiation_client_data?.dynamic_variables?.call_sid !== callSid) return false;
+  return /end_call/i.test(c.metadata?.termination_reason ?? "") || (c.transcript ?? []).some((t) => (t.tool_calls ?? []).some((x) => x.tool_name === "end_call"));
+}
+
 /** Numbers on the account that answer through the CRM but have no backup address. */
 export function numbersMissingFallback(numbers: { sid: string; voice_url?: string | null; voice_fallback_url?: string | null }[], appBase: string): string[] {
   const base = appBase.replace(/\/$/, "");

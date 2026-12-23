@@ -26,6 +26,11 @@ If ElevenLabs or the app is down, ring the owner's cell instead of failing. Part
 - Needs: a Jobber Developer Center account and test account. Unpublished Jobber apps are limited to 5 accounts until Jobber's app review. Housecall Pro API likely needs the MAX plan.
 - Default: create a request only, never a scheduled job.
 
+### Voice agents: next steps
+- **Live rule checks**: a second AI checks each reply before it's spoken (claims to be human, promises a discount). Adds a delay to every reply, so measure it on a test agent first. Today the prompt, test calls and grading cover this.
+- **Other languages**: detect the caller's language and switch voice. Needs a greeting and voice per language.
+- **More than one person to transfer to**: departments or an on-call rotation (today: one number per line).
+
 ## Agents (scheduled Claude sessions)
 Running: morning brief (daily 6:47am) and weekly growth loop (Sundays 7:41pm), enabled from Jan 10, 2027.
 

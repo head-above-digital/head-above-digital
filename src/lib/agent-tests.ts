@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "./db";
 import { el } from "./elevenlabs";
 import { tradeFor } from "./discovery-rules";
-import { agentKind, parseTestInvocation, standardTests, type TestRunState } from "./agent-quality-rules";
+import { agentKind, parseTestInvocation, testsFor, type TestRunState } from "./agent-quality-rules";
 import { safeJson } from "./utils";
 
 // The standard test calls (agent-quality-rules.ts) for each customer-facing receptionist: created
@@ -21,13 +21,13 @@ async function loadRec(receptionistId: string): Promise<Rec> {
 }
 
 export function hasStandardTests(r: { agentType?: string | null; bookingAddsToCrm?: boolean | null }): boolean {
-  return agentKind(r) === "client";
+  return agentKind(r) !== "other";
 }
 
 /** Create the receptionist's tests in ElevenLabs, or bring them up to date; returns {key: testId}. */
 export async function ensureTests(r: Rec): Promise<Record<string, string>> {
   const account = await db.account.findUnique({ where: { id: r.accountId }, select: { industry: true } });
-  const specs = standardTests(r, tradeFor(account?.industry));
+  const specs = testsFor(r, tradeFor(account?.industry));
   const ids = safeJson<Record<string, string>>(r.elevenLabsTestIds, {});
   for (const spec of specs) {
     const { key, ...body } = spec;

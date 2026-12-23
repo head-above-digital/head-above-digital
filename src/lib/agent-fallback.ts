@@ -2,7 +2,8 @@ import "server-only";
 import type { Receptionist } from "@prisma/client";
 import { getSetting, setSetting } from "./settings";
 import { appUrl } from "./app-url";
-import { withAfterAgent, numbersMissingFallback } from "./agent-fallback-rules";
+import { endedByAgent, withAfterAgent, numbersMissingFallback, type EndedConversation } from "./agent-fallback-rules";
+import { withBudget } from "./answer-path-rules";
 
 // Safety nets for inbound calls. A caller should never reach silence or a dead line:
 //  - the agent can't be reached, or drops the call in its first seconds → voicemail, transcribed
@@ -14,6 +15,21 @@ type Line = Pick<Receptionist, "id" | "businessName">;
 /** The agent hand-off, with the "if it drops" check attached. */
 export function guardedHandoff(r: Line, agentTwiml: string): string {
   return withAfterAgent(agentTwiml, `${appUrl()}/api/voice/after-agent?r=${encodeURIComponent(r.id)}&t=${Date.now()}`);
+}
+
+/**
+ * Did the agent hang up on purpose (its end_call tool) rather than fail? Asked only when a call
+ * ended within seconds, and time-boxed: any doubt counts as a failure, so the caller gets voicemail.
+ */
+export async function agentEndedCall(agentId: string | null, callSid: string, startedMs: number): Promise<boolean> {
+  if (!agentId || !callSid || !Number.isFinite(startedMs) || startedMs <= 0) return false;
+  const check = (async () => {
+    const { el, listConversations } = await import("./elevenlabs");
+    const recent = await listConversations(agentId, Math.floor(startedMs / 1000) - 5, 100);
+    const found = await Promise.all(recent.slice(0, 4).map((c) => el<EndedConversation>(`/conversations/${c.conversation_id}`).catch(() => null)));
+    return found.some((c) => c && endedByAgent(c, callSid));
+  })();
+  return withBudget(check, 3000, false);
 }
 
 /** Voicemail in place of the agent, and a (throttled) alert to the team. */

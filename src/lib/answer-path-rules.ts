@@ -13,7 +13,7 @@ export const GRACE_CONTEXT_BUDGET_MS = 1500;
 
 /** What Grace is told when the caller couldn't be looked up in time: a new caller, her usual greeting. */
 export function plainCallerContext(greeting: string) {
-  return { caller_type: "new" as const, team_name: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "", opening: greeting };
+  return { caller_type: "new" as const, team_name: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "", caller_context: "", transfer_return: "", transfer_note: "", opening: greeting };
 }
 
 /** How long a receptionist looked up by its number is reused within one server instance. */

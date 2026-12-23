@@ -103,7 +103,7 @@ describe("demo line webhook", () => {
   it("connects a known extension to its ElevenLabs agent and logs the call", async () => {
     const r = await call("?step=ext&attempt=1", { ...base, Digits: "101" });
     expect(r.body).toBe("<Response><Connect/></Response>");
-    expect(registerTwilioCall).toHaveBeenCalledWith("agent_101", "+17205550123", "+17786504870", { dynamicVariables: { caller_role: "customer", owner_name: "", call_sid: "CA1" } });
+    expect(registerTwilioCall).toHaveBeenCalledWith("agent_101", "+17205550123", "+17786504870", { dynamicVariables: expect.objectContaining({ caller_role: "customer", owner_name: "", call_sid: "CA1", caller_context: "", transfer_return: "" }) });
     expect(recordActivity).toHaveBeenCalledWith(expect.objectContaining({ accountId: "acct1", contactId: "c1", type: "CALL", direction: "INBOUND", externalId: "twilio:CA1" }));
   });
 

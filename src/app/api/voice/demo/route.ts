@@ -19,6 +19,7 @@ import { demoEndReason, matchDemoByName } from "@/lib/house-line-rules";
 import { DEMO_MAX_CALL_MINUTES } from "@/lib/call-guard-rules";
 import { withAfterAgent } from "@/lib/agent-fallback-rules";
 import { escapeXml } from "@/lib/twilio";
+import { clientCallVariables } from "@/lib/transfer-rules";
 import { adminByPhone, checkPinOnCall, hasAdminPin } from "@/lib/admin-mode";
 
 // Demo line directory. Twilio's Voice webhook for the demo number points here:
@@ -45,13 +46,14 @@ const MAX_DEMO_CALL_SECONDS = 15 * 60;
  * Hand the call to an agent. For a prospect's demo (`demo`), Twilio comes back here when the demo's
  * audio ends, so Grace can pick the call up again if the demo ran out of time or didn't connect.
  */
-async function connect(agentId: string, from: string, to: string, callSid = "", demo?: { maxCallMinutes: number; lifecycle: string }) {
+type DemoAgent = { elevenLabsAgentId: string | null; greeting: string; name: string; businessName: string };
+async function connect(agent: DemoAgent, from: string, to: string, callSid = "", demo?: { maxCallMinutes: number; lifecycle: string }) {
   try {
     // Every inbound agent's prompt reads these (owner mode is only ever set on a client's own line).
-    const handoff = await registerTwilioCall(agentId, from, to, { dynamicVariables: { caller_role: "customer", owner_name: "", call_sid: callSid } });
+    const handoff = await registerTwilioCall(agent.elevenLabsAgentId!, from, to, { dynamicVariables: clientCallVariables(agent, { callSid }) });
     if (!demo) return xml(handoff);
     const max = demo.lifecycle === "demo" ? Math.min(demo.maxCallMinutes, DEMO_MAX_CALL_MINUTES) : demo.maxCallMinutes;
-    return xml(withAfterAgent(handoff, `${base()}/api/voice/demo?step=after&t=${Date.now()}&max=${max}`));
+    return xml(withAfterAgent(handoff, `${base()}/api/voice/demo?step=after&t=${Date.now()}&max=${max}&a=${encodeURIComponent(agent.elevenLabsAgentId!)}`));
   } catch (err) {
     console.error("demo line: register-call failed", err);
     return xml(twiml(`${say("Sorry, the demo is having a technical issue. Please try again in a few minutes.")}<Hangup/>`));
@@ -87,6 +89,11 @@ export async function POST(req: Request) {
   if (step === "after") {
     const reason = internal ? "ended" : demoEndReason(Number(url.searchParams.get("t")), Date.now(), Number(url.searchParams.get("max")) || DEMO_MAX_CALL_MINUTES, params.CallStatus);
     if (reason === "ended") return xml(twiml("<Hangup/>"));
+    // A very short demo the agent itself wrapped up (they said goodbye) didn't fail.
+    if (reason === "failed") {
+      const { agentEndedCall } = await import("@/lib/agent-fallback");
+      if (await agentEndedCall(url.searchParams.get("a"), params.CallSid ?? "", Number(url.searchParams.get("t")))) return xml(twiml("<Hangup/>"));
+    }
     const grace = await houseReceptionist();
     if (!grace?.elevenLabsAgentId) return xml(twiml(`${say("Thanks for trying the demo. We'll be in touch. Goodbye.")}<Hangup/>`));
     const ctx = await demoReturnContext(from, reason === "failed");
@@ -106,14 +113,14 @@ export async function POST(req: Request) {
   // The demo menu (the owner keyed their code to Grace) and a prospect's demo by extension: the
   // keypad tool moved the live call here. Pick a demo by extension or by saying the company name.
   if (!internal && (step === "menu" || step === "pick" || step === "open")) {
-    const demos = await db.receptionist.findMany({ where: { demoExtension: { not: null }, elevenLabsAgentId: { not: null } }, select: { id: true, demoExtension: true, businessName: true, elevenLabsAgentId: true, maxCallMinutes: true, lifecycle: true } });
+    const demos = await db.receptionist.findMany({ where: { demoExtension: { not: null }, elevenLabsAgentId: { not: null } }, select: { id: true, demoExtension: true, businessName: true, elevenLabsAgentId: true, maxCallMinutes: true, lifecycle: true, greeting: true, name: true } });
     const pick = (n: number) => `${base()}/api/voice/demo?step=pick&attempt=${n}`;
     const menu = (prompt: string, n: number) =>
       xml(twiml(`<Gather input="dtmf speech" finishOnKey="#" timeout="6" speechTimeout="auto" hints="${escapeXml(demos.map((d) => d.businessName).join(", ").slice(0, 900))}" action="${escapeXml(pick(n))}" method="POST">${say(prompt)}</Gather><Redirect method="POST">${escapeXml(pick(n))}</Redirect>`));
     if (step === "menu") return menu("Demo menu. Enter the extension and press pound, or say the company name.", 1);
     const ext = step === "open" ? cleanDigits(url.searchParams.get("ext") ?? "") : cleanDigits(params.Digits);
     const chosen = demos.find((d) => ext && d.demoExtension === ext) ?? (step === "pick" && params.SpeechResult ? matchDemoByName(params.SpeechResult, demos) : null);
-    if (chosen) return connect(chosen.elevenLabsAgentId!, from, to, params.CallSid ?? "", chosen);
+    if (chosen) return connect(chosen, from, to, params.CallSid ?? "", chosen);
     if (step === "open" || attempt >= MAX_ATTEMPTS) return xml(twiml(`${say("Sorry, that demo isn't available right now. Goodbye.")}<Hangup/>`));
     return menu("Sorry, I couldn't find that one. Enter the extension, or say the company name.", attempt + 1);
   }
@@ -183,7 +190,7 @@ export async function POST(req: Request) {
     ? await db.receptionist.findUnique({ where: { demoExtension: digits }, include: { account: { include: { contacts: true } } } })
     : null;
 
-  if (receptionist?.elevenLabsAgentId && internal) return connect(receptionist.elevenLabsAgentId, from, to, params.CallSid ?? ""); // live demo on a builder call (logged there)
+  if (receptionist?.elevenLabsAgentId && internal) return connect(receptionist, from, to, params.CallSid ?? ""); // live demo on a builder call (logged there)
   if (internal) return xml(twiml("<Hangup/>"));
   if (receptionist?.elevenLabsAgentId) {
     const account = receptionist.account;
@@ -200,14 +207,14 @@ export async function POST(req: Request) {
         externalId: params.CallSid ? `twilio:${params.CallSid}` : null,
       }).catch((e) => console.warn("demo line activity", e));
     });
-    return connect(receptionist.elevenLabsAgentId, from, to, params.CallSid ?? "", receptionist);
+    return connect(receptionist, from, to, params.CallSid ?? "", receptionist);
   }
 
   if (attempt >= MAX_ATTEMPTS) {
     const fallback = config.fallbackReceptionistId
       ? await db.receptionist.findUnique({ where: { id: config.fallbackReceptionistId } })
       : null;
-    if (fallback?.elevenLabsAgentId) return connect(fallback.elevenLabsAgentId, from, to, params.CallSid ?? "");
+    if (fallback?.elevenLabsAgentId) return connect(fallback, from, to, params.CallSid ?? "");
     return xml(twiml(`${say("Sorry, we couldn't find that demo. Please check the extension in your email and call back. Goodbye.")}<Hangup/>`));
   }
 
@@ -245,7 +252,7 @@ async function adminToGrace(grace: import("@prisma/client").Receptionist, firstN
   const { agentUnavailable, guardedHandoff } = await import("@/lib/agent-fallback");
   try {
     const handoff = await registerTwilioCall(grace.elevenLabsAgentId!, from, to, {
-      dynamicVariables: { caller_type: "team", team_name: firstName, admin_mode: mode, opening, call_sid: callSid, caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" },
+      dynamicVariables: { caller_type: "team", team_name: firstName, admin_mode: mode, opening, call_sid: callSid, caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "", caller_context: "", transfer_return: "", transfer_note: "" },
     });
     return xml(guardedHandoff(grace, handoff));
   } catch (err) {

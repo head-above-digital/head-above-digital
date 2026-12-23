@@ -11,6 +11,8 @@ import { buildFollowupPrompt, followupOpening, type FollowupProfile } from "./fo
 export function fullFollowupProfile(r: Partial<FollowupProfile> & { name: string; businessName: string; persona: string; timezone: string; businessHours: string; extraInstructions: string }): FollowupProfile {
   return { followupGoal: "", followupQuestions: "", followupGuardrails: "", ...r };
 }
+import { builtInTools, contentGuardrail, voiceTuning, withToolManners } from "./voice-tuning-rules";
+import { canTransferCalls } from "./transfer-rules";
 import { safeJson } from "./utils";
 import { appUrl } from "./app-url";
 
@@ -298,6 +300,7 @@ async function mergedPlatformSettings(agentId: string | null, kind: AgentKind) {
   const o = current.overrides ?? {};
   const cco = o.conversation_config_override ?? {};
   const agentOverride = (cco.agent ?? {}) as Record<string, unknown>;
+  const publicAgent = kind !== "other"; // the check-in and builder only talk to our own clients and prospects
   const retention = Number(current.privacy?.retention_days ?? -1);
   // Call grading: our checks, plus any added by hand in ElevenLabs (kept as they are).
   const criteria = evaluationCriteria(kind);
@@ -306,7 +309,7 @@ async function mergedPlatformSettings(agentId: string | null, kind: AgentKind) {
   return {
     data_collection: { ...(current.data_collection ?? {}), ...ours },
     ...(criteria.length || extra.length ? { evaluation: { ...(current.evaluation ?? {}), criteria: [...criteria, ...extra] } } : {}),
-    guardrails: { version: "1", ...g, focus: { ...((g.focus as object) ?? {}), is_enabled: true }, prompt_injection: { ...((g.prompt_injection as object) ?? {}), is_enabled: true } },
+    guardrails: { version: "1", ...g, ...(publicAgent ? { content: contentGuardrail(g) } : {}), focus: { ...((g.focus as object) ?? {}), is_enabled: true }, prompt_injection: { ...((g.prompt_injection as object) ?? {}), is_enabled: true } },
     overrides: {
       ...o,
       conversation_config_override: {
@@ -420,25 +423,61 @@ export function checkinTools(r: { id: string; ragToken: string }) {
   };
 }
 
-type ToolSource = Parameters<typeof bookingTools>[0] & { bookingEnabled: boolean; bookingAddsToCrm: boolean; elevenLabsToolIds: string; lifecycle: string };
+/** Put the caller through to the number saved on the receptionist (src/lib/transfer.ts decides). */
+export function transferTools(r: { id: string; ragToken: string }) {
+  return {
+    transfer_call: {
+      type: "webhook",
+      name: "transfer_call",
+      description: "Ring the team's phone and put this caller through. Only when your rules say to, after you know their name and what it's about, and after telling them you'll try and will come back if nobody picks up. Do exactly what the result says.",
+      response_timeout_secs: 10,
+      api_schema: {
+        url: `${appUrl()}/api/agent-tools/${r.id}/transfer`,
+        method: "POST",
+        request_headers: { Authorization: `Bearer ${r.ragToken}` },
+        request_body_schema: {
+          type: "object",
+          properties: {
+            caller_name: str("The caller's name, as they gave it. Empty if they wouldn't say."),
+            reason: str("What it's about, in one short sentence."),
+            urgent: { type: "boolean", description: "true only if it truly can't wait (safety, damage happening now, stranded, their service is down)." },
+            call_sid: { type: "string", dynamic_variable: "call_sid" },
+          },
+          required: ["reason", "urgent"],
+        },
+      },
+    },
+  };
+}
+
+type ToolSource = Parameters<typeof bookingTools>[0] & { bookingEnabled: boolean; bookingAddsToCrm: boolean; elevenLabsToolIds: string; lifecycle: string; escalationPhone: string | null; businessNumber: string | null };
 
 /** Create or update the agent's webhook tools; returns every known tool id and the ones to attach. */
 async function syncAgentTools(r: ToolSource): Promise<{ ids: ToolIds; attached: string[] }> {
   const ids: ToolIds = { ...safeJson<ToolIds>(r.elevenLabsToolIds, {}) }; // tools turned off stay known, just detached
-  const wanted = { ...(r.bookingEnabled ? bookingTools(r) : {}), ...(r.bookingAddsToCrm ? salesTools(r) : {}), ...(r.bookingAddsToCrm && r.agentType === "inbound" ? adminTools(r) : {}), ...(r.agentType === "builder" ? builderTools(r) : {}), ...(r.agentType === "checkin" ? checkinTools(r) : {}), ...(isClientInbound(r) ? ownerTools(r) : {}) };
+  const wanted = { ...(r.bookingEnabled ? bookingTools(r) : {}), ...(r.bookingAddsToCrm ? salesTools(r) : {}), ...(r.bookingAddsToCrm && r.agentType === "inbound" ? adminTools(r) : {}), ...(r.agentType === "builder" ? builderTools(r) : {}), ...(r.agentType === "checkin" ? checkinTools(r) : {}), ...(isClientInbound(r) ? ownerTools(r) : {}), ...(canTransferCalls(r) ? transferTools(r) : {}) };
   const attached: string[] = [];
-  for (const [name, tool_config] of Object.entries(wanted)) {
-    const id = ids[name];
-    let synced: string | null = null;
+  const save = async (id: string | undefined, tool_config: object): Promise<string> => {
     if (id) {
       try {
         await el(`/tools/${id}`, { method: "PATCH", body: JSON.stringify({ tool_config }) });
-        synced = id;
+        return id;
       } catch (e) {
         if (!String(e).includes(" 404 ")) throw e; // deleted in ElevenLabs: recreate below
       }
     }
-    synced ??= (await el<{ id: string }>("/tools", { method: "POST", body: JSON.stringify({ tool_config }) })).id;
+    return (await el<{ id: string }>("/tools", { method: "POST", body: JSON.stringify({ tool_config }) })).id;
+  };
+  for (const [name, tool] of Object.entries(wanted)) {
+    let synced: string;
+    try {
+      synced = await save(ids[name], withToolManners(tool as { name: string }));
+    } catch (e) {
+      if (!/ (400|422) /.test(String(e))) throw e;
+      // The "say something first" settings rejected: the tool still works without them.
+      console.warn("ElevenLabs rejected a tool's speech settings; synced without them", name, (e as Error).message.slice(0, 200));
+      synced = await save(ids[name], tool);
+    }
     ids[name] = synced;
     attached.push(synced);
   }
@@ -451,6 +490,7 @@ export function agentConfig(
   docs: KbDocRef[],
   toolIds: string[] = [],
   llm: string | null = process.env.ELEVENLABS_LLM || null,
+  tuned = true, // voice-tuning-rules.ts; false = the basics only, if ElevenLabs rejects them
 ) {
   const followup = r.agentType === "followup";
   const builder = r.agentType === "builder"; // the live demo builder: businessName is our company's name
@@ -459,14 +499,17 @@ export function agentConfig(
   const house = Boolean((r as { bookingAddsToCrm?: boolean }).bookingAddsToCrm) && !followup && !builder && !checkin;
   const clientLine = !house && isClientInbound(r as { agentType?: string; bookingAddsToCrm?: boolean; lifecycle?: string });
   // Our line: the opening is chosen per call (team members are greeted by name).
-  const dynamicDefaults = house ? { caller_type: "new", team_name: "", admin_mode: "", opening: greeting, call_sid: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" } : clientLine ? { caller_role: "customer", owner_name: "", caller_context: "", call_sid: "" } : checkin ? CHECKIN_DYNAMIC_DEFAULTS : builder ? BUILDER_DYNAMIC_DEFAULTS : followup ? { lead_first_name: "there", lead_name: "the person who contacted us", lead_request: "They asked to be contacted.", lead_id: "" } : null;
+  const dynamicDefaults = house ? { caller_type: "new", team_name: "", admin_mode: "", opening: greeting, call_sid: "", caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "", caller_context: "", transfer_return: "", transfer_note: "" } : clientLine ? { caller_role: "customer", owner_name: "", caller_context: "", call_sid: "", transfer_return: "", transfer_note: "", opening: greeting } : checkin ? CHECKIN_DYNAMIC_DEFAULTS : builder ? BUILDER_DYNAMIC_DEFAULTS : followup ? { lead_first_name: "there", lead_name: "the person who contacted us", lead_request: "They asked to be contacted.", lead_id: "", lead_history: "(nothing on file)" } : null;
+  // The call limits (call-guard-rules.ts), with turn-taking and listening on top.
+  const limits = conversationLimits(r as { maxCallMinutes?: number; silenceHangupSeconds?: number; lifecycle?: string });
+  const tuning = tuned ? voiceTuning(r) : null;
   return {
     name: `${r.businessName} — ${r.name}${followup ? " (follow-up)" : builder ? " (demo builder)" : checkin ? " (owner check-in)" : ""}`,
     conversation_config: {
-      // Call protections: maximum call length and hang-up on silence (call-guard-rules.ts).
-      ...conversationLimits(r as { maxCallMinutes?: number; silenceHangupSeconds?: number; lifecycle?: string }),
+      ...limits,
+      ...(tuning ? { turn: { ...tuning.turn, ...limits.turn }, asr: tuning.asr, vad: tuning.vad } : {}),
       agent: {
-        first_message: house ? "{{opening}}" : greeting,
+        first_message: house || clientLine ? "{{opening}}" : greeting,
         language: r.language,
         // Follow-up calls start with these filled from the lead; defaults keep test calls working.
         ...(dynamicDefaults ? { dynamic_variables: { dynamic_variable_placeholders: dynamicDefaults } } : {}),
@@ -477,6 +520,7 @@ export function agentConfig(
             ? buildBuilderPrompt({ name: r.name, companyName: r.businessName, persona: r.persona, bookingEnabled: Boolean(r.bookingEnabled), extraInstructions: r.extraInstructions })
             : followup ? buildFollowupPrompt(fullFollowupProfile(r)) : buildReceptionistPrompt(r),
           ...(llm ? { llm } : {}),
+          ...(tuned ? { timezone: r.timezone, built_in_tools: builtInTools(r) } : {}),
           knowledge_base: docs.map((d) => ({ type: "text", id: d.docId, name: d.name, usage_mode: "auto" })),
           tool_ids: toolIds,
         },
@@ -513,7 +557,10 @@ export async function syncReceptionist(receptionistId: string): Promise<{ agentI
     const { ids: toolIds, attached } = await syncAgentTools(r);
     const platform = await mergedPlatformSettings(r.elevenLabsAgentId, agentKind(r));
     const { playbookFor } = await import("./house-playbook");
-    const config = { ...agentConfig({ ...r, housePlaybook: await playbookFor(r) }, docs, attached, await voiceModelForAgent(r)), platform_settings: platform };
+    const profile = { ...r, housePlaybook: await playbookFor(r) };
+    const model = await voiceModelForAgent(r);
+    const config = { ...agentConfig(profile, docs, attached, model), platform_settings: platform };
+    const plain = agentConfig(profile, docs, attached, model, false);
     // If ElevenLabs ever rejects the security settings, still sync the agent (with a warning)
     // rather than leave it out of date.
     const send = async (body: object) => {
@@ -529,27 +576,39 @@ export async function syncReceptionist(receptionistId: string): Promise<{ agentI
       }
       return (await el<{ agent_id: string }>("/agents/create", { method: "POST", body: JSON.stringify(body) })).agent_id;
     };
-    let agentId: string;
-    try {
-      agentId = await send(config);
-    } catch (err) {
-      if (!/ (400|422) /.test(String(err))) throw err;
-      console.warn("ElevenLabs rejected the security settings; synced without them", r.id, (err as Error).message.slice(0, 300));
-      const basic = { ...config, platform_settings: { data_collection: platform.data_collection } };
+    // Most complete first. The guardrails and call limits are given up last: a voice nicety that's
+    // rejected must never cost the agent its protections.
+    const { conversation: _c, turn: _t, ...noLimits } = plain.conversation_config as Record<string, unknown>;
+    const { content: _content, ...coreGuardrails } = platform.guardrails as Record<string, unknown>;
+    const data = { data_collection: platform.data_collection };
+    const attempts: { without: string; body: object }[] = [
+      { without: "", body: config },
+      { without: "the content moderation", body: { ...config, platform_settings: { ...platform, guardrails: coreGuardrails } } },
+      { without: "the voice tuning", body: { ...plain, platform_settings: platform } },
+      { without: "the voice tuning and content moderation", body: { ...plain, platform_settings: { ...platform, guardrails: coreGuardrails } } },
+      { without: "the security settings", body: { ...plain, platform_settings: data } },
+      { without: "the security settings and call limits", body: { ...plain, conversation_config: noLimits, platform_settings: data } },
+    ];
+    let agentId = "";
+    let rejected = "";
+    let note: string | null = null;
+    for (const [i, a] of attempts.entries()) {
       try {
-        agentId = await send(basic);
-      } catch (err2) {
-        if (!/ (400|422) /.test(String(err2))) throw err2;
-        // The call-length / silence settings (call protection) rejected: keep the agent in sync without them.
-        console.warn("ElevenLabs rejected the call limits; synced without them", r.id, (err2 as Error).message.slice(0, 300));
-        const { conversation: _c, turn: _t, ...rest } = basic.conversation_config as Record<string, unknown>;
-        agentId = await send({ ...basic, conversation_config: rest });
+        agentId = await send(a.body);
+        if (a.without) {
+          note = `Live, but ElevenLabs rejected some settings, so it's running without ${a.without}. ${rejected}`;
+          console.warn(note, r.id);
+        }
+        break;
+      } catch (err) {
+        if (!/ (400|422) /.test(String(err)) || i === attempts.length - 1) throw err;
+        rejected ||= (err as Error).message.slice(0, 300);
       }
     }
 
     await db.receptionist.update({
       where: { id: r.id },
-      data: { elevenLabsAgentId: agentId, elevenLabsKbDocs: JSON.stringify(docs), elevenLabsToolIds: JSON.stringify(toolIds), syncStatus: "SYNCED", syncError: null, lastSyncedAt: new Date() },
+      data: { elevenLabsAgentId: agentId, elevenLabsKbDocs: JSON.stringify(docs), elevenLabsToolIds: JSON.stringify(toolIds), syncStatus: "SYNCED", syncError: note, lastSyncedAt: new Date() },
     });
 
     (await import("./answer-path")).clearLineCache();

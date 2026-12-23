@@ -11,6 +11,9 @@ import { matchAccount } from "./agent-booking";
 import { newLeadFormKey } from "./followup";
 import { callerTypeFor, DEFAULT_MENU_CODE, keypadResult, matchDemoByName, MAX_KEYPAD_TRIES, type CallerType } from "./house-line-rules";
 import { teamMemberByPhone } from "./owner-mode";
+import { callerMemory } from "./caller-memory";
+import { registerTwilioCall } from "./elevenlabs";
+import { transferReturnOpening, type TransferState } from "./transfer-rules";
 
 // Head Above Digital's own line (rules in house-line-rules.ts). The demo number is answered by
 // Grace, the company receptionist (the receptionist with "add each booking to this CRM"). She's told
@@ -43,7 +46,7 @@ export async function callerType(from: string): Promise<CallerType> {
  * What Grace is told when a call starts: the caller type, the team member's first name (team only),
  * and her opening line (team members are greeted by name and asked what they'd like to do).
  */
-export type CallerContext = { caller_type: CallerType; team_name: string; opening: string; caller_first_name: string; demo_business: string; demo_extension: string; demo_return: string };
+export type CallerContext = { caller_type: CallerType; team_name: string; opening: string; caller_first_name: string; demo_business: string; demo_extension: string; demo_return: string; caller_context: string; transfer_return: string; transfer_note: string };
 
 /**
  * A prospect's own live demo, found from the number they're calling from (a contact's phone or the
@@ -75,12 +78,13 @@ export async function prospectDemo(from: string): Promise<{ firstName: string; b
  * with a demo is greeted by name and told their demo is ready), and their demo (if any).
  */
 export async function callerContext(from: string, greeting: string, knownTeam?: { firstName: string } | null): Promise<CallerContext> {
-  const none = { caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "" };
+  const none = { caller_first_name: "", demo_business: "", demo_extension: "", demo_return: "", caller_context: "", transfer_return: "", transfer_note: "" };
   const team = knownTeam !== undefined ? knownTeam : await teamMemberByPhone(from).catch(() => null);
   if (team) {
     const house = await houseReceptionist();
     return { ...none, caller_type: "team", team_name: team.firstName, opening: `Hi${team.firstName ? ` ${team.firstName}` : ""}, it's ${house?.name ?? "Grace"}. What would you like to do? I can open the demo menu, or a demo by company name.` };
   }
+  const memoryP = houseMemory(from);
   // Both lookups start together; the caller type is only used when there's no demo.
   const typeP = callerType(from).catch(() => "new" as CallerType);
   const demo = await prospectDemo(from).catch(() => null);
@@ -94,10 +98,38 @@ export async function callerContext(from: string, greeting: string, knownTeam?: 
       caller_first_name: demo.firstName,
       demo_business: demo.business,
       demo_extension: demo.extension,
+      caller_context: await memoryP,
       opening: demoProspectOpening({ firstName: demo.firstName, company, receptionist: house?.name ?? "Grace", demoBusiness: demo.business }),
     };
   }
-  return { ...none, caller_type: await typeP, team_name: "", opening: greeting };
+  return { ...none, caller_type: await typeP, team_name: "", caller_context: await memoryP, opening: greeting };
+}
+
+/**
+ * What our own records say about someone calling our line (name, booked demo or support call, last
+ * call, whether their message was followed up). Facts only, time-boxed, empty for a new caller;
+ * the same rules as a client line's caller memory, including the "recognise callers" switch.
+ */
+async function houseMemory(from: string): Promise<string> {
+  const { cachedHouseReceptionist } = await import("./answer-path");
+  const house = await cachedHouseReceptionist().catch(() => null);
+  return house ? callerMemory(house, from) : "";
+}
+
+/** Grace back on the line after nobody took a transfer: she takes the message. */
+export async function graceAfterTransfer(grace: Receptionist, from: string, to: string, callSid: string, state: TransferState): Promise<string> {
+  const { agentUnavailable, guardedHandoff } = await import("./agent-fallback");
+  try {
+    if (!grace.elevenLabsAgentId) throw new Error("no voice agent is set up for this line");
+    const ctx = await callerContext(from, "", null);
+    const handoff = await registerTwilioCall(grace.elevenLabsAgentId, from, to, {
+      dynamicVariables: { ...ctx, admin_mode: "", transfer_return: "no_answer", transfer_note: state.reason, opening: transferReturnOpening(state.name), call_sid: callSid },
+    });
+    return guardedHandoff(grace, handoff);
+  } catch (err) {
+    console.error("transfer: return to Grace failed", err);
+    return agentUnavailable(grace, (err as Error).message ?? "the agent couldn't be reached");
+  }
 }
 
 /** Grace back on the line after a demo: its time ran out (book a follow-up), or it didn't connect. */
@@ -111,6 +143,9 @@ export async function demoReturnContext(from: string, failed: boolean): Promise<
     demo_business: demo?.business ?? "",
     demo_extension: demo?.extension ?? "",
     demo_return: failed ? "failed" : "timeout",
+    caller_context: "",
+    transfer_return: "",
+    transfer_note: "",
     opening: demoReturnOpening({ firstName: demo?.firstName, company, receptionist: house?.name ?? "Grace", failed }),
   };
 }

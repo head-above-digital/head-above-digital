@@ -49,3 +49,28 @@ Shared by `buildReceptionistPrompt` and `buildFollowupPrompt`:
 10. `professional` — Broker / professional practice
 11. `general` — Other service business
 12. `followup` — Follow-Up Agent (calls website leads)
+
+---
+
+## Calls: skills, memory, realism and controls
+
+All of this is set in code and goes live per agent on **Sync**. Don't hand-edit it in ElevenLabs.
+
+**Putting callers through** (`transfer-rules.ts`, `transfer.ts`, `/api/voice/transfer`)
+- `transfer_call` is attached only to a live inbound line with its own number and a saved transfer number. Every other agent is told plainly it can't connect calls and takes an urgent message.
+- The app, not the AI, decides: it checks the live call with Twilio, rings only the saved number, allows two tries per call, and outside 8am–8pm only for urgent calls.
+- The person presses 1 to take it. If they don't, the agent comes back knowing the caller's name and reason, and the owner gets a text. "Taken" means Twilio's `DialBridged` is true: `DialCallStatus` says "completed" even when voicemail picked up.
+
+**Memory** (facts from our records, never what was said; a hint, never proof)
+- Client lines and Grace: `{{caller_context}}` (first name, upcoming booking, last call, message status). Off when "recognise callers" is off.
+- Follow-up agent: `{{lead_history}}` (when they asked, earlier tries, an existing booking).
+
+**Realism and hanging up** (`voice-tuning-rules.ts`)
+- `end_call`, `skip_turn` ("take your time"), voicemail detection on outbound calls, today's date and time.
+- Short filler after 3.5 seconds, "mm-hmm" doesn't interrupt, background voices filtered, business names expected, a word and quiet typing before slow tools.
+
+**Controls**
+- Sexual content, harassment and swearing are blocked and the agent rephrases (never hangs up). Violence, self-harm and medical are deliberately not blocked, so emergency calls get through.
+- If ElevenLabs rejects a setting, sync drops the voice niceties first and the security settings and call limits last.
+- Test calls run after a sync for client lines, Grace and the follow-up agent. Every agent's real calls are graded.
+- Any new `{{variable}}` in a prompt must be passed on every call (`tests/agent-upgrade.test.ts` checks).

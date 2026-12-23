@@ -5,7 +5,8 @@ import { db } from "./db";
 import { dialerCallerId } from "./dialer";
 import { registerTwilioCall } from "./elevenlabs";
 import { leadAlertNumbers, sendFollowUp } from "./follow-up";
-import { leadRequestText, leadStatusFromOutcome, mapLeadFields, missedLeadText, nextCallTime, type LeadStatus } from "./followup-rules";
+import { ANSWER_BUDGET_MS, withBudget } from "./answer-path-rules";
+import { leadHistoryText, leadRequestText, leadStatusFromOutcome, mapLeadFields, missedLeadText, nextCallTime, type LeadStatus } from "./followup-rules";
 import { formatPhone } from "./demo-line";
 import { getSetting, setSetting } from "./settings";
 import { dialableNumber, escapeXml, toE164, twilioApi, twiml } from "./twilio";
@@ -181,6 +182,20 @@ async function lookupLineType(phone: string): Promise<string | null> {
   }
 }
 
+/** Earlier contact with this lead across the business's agents (time-boxed: they've just picked up). */
+async function leadHistory(lead: { phone: string | null; attempts: number; createdAt: Date }, accountId: string): Promise<string> {
+  const base = { attempts: lead.attempts, requestedAt: lead.createdAt };
+  const phone = toE164(lead.phone ?? "");
+  const lookup = (async () => {
+    const [upcoming, call] = await Promise.all([
+      db.booking.findFirst({ where: { receptionist: { accountId }, customerPhone: phone, start: { gt: new Date() }, status: { in: ["BOOKED", "CONFIRMED", "RESCHEDULE_REQUESTED"] } }, orderBy: { start: "asc" }, select: { start: true, timezone: true } }),
+      db.callLog.findFirst({ where: { receptionist: { accountId, agentType: "inbound" }, callerNumber: phone, outcome: { notIn: ["SPAM"] } }, orderBy: { startedAt: "desc" }, select: { startedAt: true } }),
+    ]);
+    return leadHistoryText({ ...base, upcoming, talkedAt: call?.startedAt ?? null });
+  })();
+  return withBudget(lookup, ANSWER_BUDGET_MS, leadHistoryText({ ...base, upcoming: null, talkedAt: null }));
+}
+
 /** TwiML when the lead's phone answers: a person gets the agent; voicemail gets a short message. */
 export async function followupTwiml(leadId: string, answeredBy: string): Promise<string> {
   const lead = await db.lead.findUnique({ where: { id: leadId }, include: { receptionist: true } });
@@ -194,11 +209,13 @@ export async function followupTwiml(leadId: string, answeredBy: string): Promise
     const message = `Hi${first ? ` ${first}` : ""}, this is ${r.name} calling from ${r.businessName} about the request you sent on our website. We'll try you again shortly${callBack ? `, or call us back at ${callBack}` : ""}. Thanks!`;
     return twiml(`<Say voice="Google.en-US-Chirp3-HD-Charon">${escapeXml(message)}</Say><Hangup/>`);
   }
+  const lead_history = await leadHistory(lead, r.accountId);
   try {
     return await registerTwilioCall(r.elevenLabsAgentId!, from, lead.phone, {
       direction: "outbound",
       dynamicVariables: {
         lead_id: lead.id,
+        lead_history,
         lead_first_name: first ?? "there",
         lead_name: lead.name ?? "the person who contacted us",
         lead_request: leadRequestText({ message: lead.message || null, details: JSON.parse(lead.details) as Record<string, string>, name: lead.name, phone: lead.phone, email: lead.email }),

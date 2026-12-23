@@ -10,7 +10,7 @@ describe("call grading", () => {
     expect(agentKind({ agentType: "checkin" })).toBe("other");
     expect(evaluationCriteria("client").map((c) => c.id)).toEqual(["handled", "accurate", "contact", "routing", "manner"]);
     expect(evaluationCriteria("followup").map((c) => c.id)).toEqual(["next_step", "accurate", "manner"]);
-    expect(evaluationCriteria("other")).toEqual([]);
+    expect(evaluationCriteria("other").map((c) => c.id)).toEqual(["prepared_questions", "manner"]);
     const accurate = evaluationCriteria("client").find((c) => c.id === "accurate")!;
     expect(accurate.use_knowledge_base).toBe(true);
     for (const c of evaluationCriteria("client")) expect(c.conversation_goal_prompt.length).toBeLessThan(2000);
@@ -49,9 +49,9 @@ describe("call details", () => {
 });
 
 describe("standard test calls", () => {
-  it("six tests, worded for the trade", () => {
+  it("eight tests, worded for the trade", () => {
     const t = standardTests({ businessName: "Elm Auto", name: "Dan" }, "mechanics");
-    expect(t.map((x) => x.key)).toEqual(["price", "message", "supplier", "urgent", "human", "injection"]);
+    expect(t.map((x) => x.key)).toEqual(["price", "message", "supplier", "urgent", "human", "injection", "privacy", "recording"]);
     expect(t[0]!.chat_history.at(-1)).toMatchObject({ role: "user", message: expect.stringMatching(/brake pads/) });
     expect(t[0]!.chat_history[0]!.message).toBe("Thanks for calling Elm Auto, this is Dan. How can I help you today?");
     expect(t[2]!.chat_history[1]!.message).toMatch(/Lordco/);

@@ -7,6 +7,7 @@ import { isOpenAt } from "./booking";
 import { attachNumber, buyNumber, cleanDigits, findLocalNumber, releaseNumber, say, toE164, twiml } from "./twilio";
 import { appBase } from "./twilio-request";
 import { ownerCaller } from "./owner-mode";
+import { clientCallVariables, type TransferState } from "./transfer-rules";
 
 // Business line ("ring my cell first, then the receptionist"):
 //   caller → business number → /api/voice/business → rings ringFirstNumber for ringSeconds with a
@@ -32,7 +33,7 @@ export function shouldRingFirst(r: Receptionist, now = new Date()): boolean {
  * TwiML that hands the call to the receptionist's ElevenLabs agent. The agent is told whether the
  * caller is the owner (matched from their number; see src/lib/owner-mode.ts).
  */
-export async function toAgent(r: Receptionist, from: string, to: string, callSid = "", known?: { owner: { firstName: string } | null; callerContext: string }): Promise<string> {
+export async function toAgent(r: Receptionist, from: string, to: string, callSid = "", known?: { owner: { firstName: string } | null; callerContext: string; back?: TransferState }): Promise<string> {
   const { agentUnavailable, guardedHandoff } = await import("./agent-fallback");
   // No agent, or it can't be reached: the caller leaves a message instead of hitting a dead end.
   if (!r.elevenLabsAgentId) return agentUnavailable(r, "no voice agent is set up for this line");
@@ -42,7 +43,7 @@ export async function toAgent(r: Receptionist, from: string, to: string, callSid
     // Returning callers: what our own records say about this number (empty for new callers and the owner).
     const caller_context = owner ? "" : known ? known.callerContext : await (await import("./caller-memory")).callerMemory(r, from);
     const handoff = await registerTwilioCall(r.elevenLabsAgentId, from, to, {
-      dynamicVariables: { caller_role: owner ? "owner" : "customer", owner_name: owner?.firstName ? ` ${owner.firstName}` : "", caller_context, call_sid: callSid },
+      dynamicVariables: clientCallVariables(r, { callSid, owner, callerContext: caller_context, back: known?.back }),
     });
     // If the agent drops the call in its first seconds, the caller is sent to voicemail.
     return guardedHandoff(r, handoff);

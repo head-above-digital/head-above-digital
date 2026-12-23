@@ -34,7 +34,8 @@ describe("company line", () => {
   it("Grace's prompt uses the caller type without recapping, and never contains the code", () => {
     const p = buildReceptionistPrompt({ name: "Grace", businessName: "Head Above Digital", greeting: "", persona: "Warm", timezone: "America/Vancouver", businessHours: "", escalationRules: "", extraInstructions: "", bookingAddsToCrm: true, bookingEnabled: true });
     expect(p).toContain("{{caller_type}}");
-    expect(p).toContain("don't bring up previous conversations");
+    expect(p).toContain("What we remember about them: {{caller_context}}");
+    expect(p).toContain("never read out numbers, emails or what was said on earlier calls".replace("never", "Never"));
     expect(p).toContain("keypad_entry");
     expect(p).not.toContain("1098");
   });

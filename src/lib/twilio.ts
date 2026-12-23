@@ -45,9 +45,9 @@ export function gatherExtension(prompt: string, action: string, onEmpty: string)
  * Ring the owner's cell; the <Number url> plays a screening prompt to whoever picks up, so a
  * cell's own voicemail can't swallow the call. Unanswered/declined calls go to `action`.
  */
-export function ringFirst(opts: { cell: string; seconds: number; callerId: string; screenUrl: string; action: string }): string {
+export function ringFirst(opts: { cell: string; seconds: number; callerId: string; screenUrl: string; action: string; maxSeconds?: number }): string {
   return twiml(
-    `<Dial timeout="${Math.min(60, Math.max(5, opts.seconds))}" callerId="${escapeXml(opts.callerId)}" action="${escapeXml(opts.action)}" method="POST" answerOnBridge="true">` +
+    `<Dial timeout="${Math.min(60, Math.max(5, opts.seconds))}" callerId="${escapeXml(opts.callerId)}" action="${escapeXml(opts.action)}" method="POST" answerOnBridge="true"${opts.maxSeconds ? ` timeLimit="${opts.maxSeconds}"` : ""}>` +
       `<Number url="${escapeXml(opts.screenUrl)}" method="POST">${escapeXml(opts.cell)}</Number></Dial>`,
   );
 }
